@@ -1,5 +1,6 @@
 "use client";
 
+import { today } from "@/lib/dates";
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 
@@ -9,7 +10,7 @@ function AttendanceSubmitContent() {
   const teamId = searchParams.get("teamId");
   const [teamName, setTeamName] = useState("");
   const [members, setMembers] = useState<{ id: string; name: string; email?: string }[]>([]);
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(today());
   const [choices, setChoices] = useState<{ id: string; present: boolean }[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -30,7 +31,7 @@ function AttendanceSubmitContent() {
       .then((data) => {
         setTeamName(data.teamName != null ? data.teamName : "Team");
         setMembers(Array.isArray(data.members) ? data.members : []);
-        setDate(data.date != null ? data.date : new Date().toISOString().slice(0, 10));
+        setDate(data.date != null ? data.date : today());
         setChoices((Array.isArray(data.members) ? data.members : []).map((m: { id: string }) => ({ id: m.id, present: true })));
       })
       .catch((e) => setError(e.message || "Invalid or expired link"))

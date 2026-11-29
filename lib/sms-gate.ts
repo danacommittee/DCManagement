@@ -77,7 +77,7 @@ export async function sendSmsGate(options: SmsGateSendOptions): Promise<SmsGateS
     let parsedResponse: { state?: string; id?: string; recipients?: Array<{ state?: string }> } = {};
     try {
       parsedResponse = JSON.parse(responseText);
-    } catch (e) {
+    } catch {
       // If parsing fails, still treat as success if HTTP status was OK
     }
     

@@ -1,21 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
-import { authAdmin, db } from "@/lib/firebase-admin";
+import { db } from "@/lib/firebase-admin";
+import { requireMember } from "@/lib/auth-server";
 
 export async function GET(req: NextRequest) {
-  const authHeader = req.headers.get("Authorization");
-  const token = authHeader?.replace("Bearer ", "");
-  if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const authResult = await requireMember(req);
+  if (authResult.error) return authResult.error;
   try {
-    const decoded = await authAdmin.verifyIdToken(token);
-    const email = decoded.email?.toLowerCase();
-    const membersSnap = await db.collection("members").where("email", "==", email).limit(1).get();
-    if (membersSnap.empty) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
     const { searchParams } = new URL(req.url);
     const upcoming = searchParams.get("upcoming") === "true";
     const limit = Math.min(parseInt(searchParams.get("limit") || "50", 10), 100);
 
-    let query = db.collection("events").orderBy("dateFrom", "desc").limit(limit);
+    const query = db.collection("events").orderBy("dateFrom", "desc").limit(limit);
     const snap = await query.get();
     let events = snap.docs.map((d) => {
       const x = d.data();
@@ -45,15 +41,11 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const authHeader = req.headers.get("Authorization");
-  const token = authHeader?.replace("Bearer ", "");
-  if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const authResult = await requireMember(req);
+  if (authResult.error) return authResult.error;
+  const { me } = authResult;
   try {
-    const decoded = await authAdmin.verifyIdToken(token);
-    const email = decoded.email?.toLowerCase();
-    const membersSnap = await db.collection("members").where("email", "==", email).limit(1).get();
-    if (membersSnap.empty) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    if (membersSnap.docs[0].data().role !== "super_admin") {
+    if (me.role !== "super_admin") {
       return NextResponse.json({ error: "Only Super Admin can create events" }, { status: 403 });
     }
 
@@ -74,7 +66,7 @@ export async function POST(req: NextRequest) {
       dateTo,
       teamIds,
       teamOverrides: body.teamOverrides != null ? body.teamOverrides : {},
-      createdBy: membersSnap.docs[0].id,
+      createdBy: me.id,
       createdAt: now,
       updatedAt: now,
     });

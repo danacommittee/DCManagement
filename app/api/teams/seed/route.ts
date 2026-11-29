@@ -1,18 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
-import { authAdmin, db } from "@/lib/firebase-admin";
+import { db } from "@/lib/firebase-admin";
+import { requireMember } from "@/lib/auth-server";
 import { DEFAULT_REGULAR_TEAM_NAMES, WRAP_UP_DAY_NAMES } from "@/lib/default-teams";
 
 /** POST /api/teams/seed – create default teams if missing (super_admin only). */
 export async function POST(req: NextRequest) {
-  const authHeader = req.headers.get("Authorization");
-  const token = authHeader?.replace("Bearer ", "");
-  if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const authResult = await requireMember(req);
+  if (authResult.error) return authResult.error;
+  const { me } = authResult;
   try {
-    const decoded = await authAdmin.verifyIdToken(token);
-    const email = decoded.email?.toLowerCase();
-    const membersSnap = await db.collection("members").where("email", "==", email).limit(1).get();
-    if (membersSnap.empty) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    if (membersSnap.docs[0].data().role !== "super_admin") {
+    if (me.role !== "super_admin") {
       return NextResponse.json({ error: "Only Super Admin can seed teams" }, { status: 403 });
     }
 

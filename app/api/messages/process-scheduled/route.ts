@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { todayInAppTz } from "@/lib/dates";
+import { isAuthorizedCron } from "@/lib/auth-server";
 import { db } from "@/lib/firebase-admin";
 import type { ScheduledMessage } from "@/types";
 import { sendMessages } from "@/lib/message-sender";
@@ -43,7 +45,7 @@ function nextRecurrencePayload(msg: ScheduledMessage, nextAt: number, now: numbe
 function isPastRecurrenceEnd(nextAt: number, recurrenceEndDate: string | null | undefined): boolean {
   if (recurrenceEndDate == null || String(recurrenceEndDate).trim() === "") return false;
   const endStr = String(recurrenceEndDate).trim().slice(0, 10);
-  const nextStr = new Date(nextAt).toISOString().slice(0, 10);
+  const nextStr = todayInAppTz(nextAt);
   return nextStr > endStr;
 }
 
@@ -76,17 +78,11 @@ function firestoreSafeSendDetails(
  * 2. Configure cron service to call: https://your-domain.com/api/messages/process-scheduled
  * 3. Add header: Authorization: Bearer YOUR_CRON_SECRET
  */
+const STUCK_SENDING_MS = 15 * 60 * 1000;
+
 export async function GET(req: NextRequest) {
-  // Check for Vercel Cron secret header (Vercel sends this automatically)
-  const vercelCronSecret = req.headers.get("x-vercel-cron-secret");
-  const authHeader = req.headers.get("Authorization");
-  const cronSecret = process.env.CRON_SECRET;
-  
-  // Allow if: Vercel Cron header matches, OR Authorization header matches CRON_SECRET, OR no CRON_SECRET is set (for local dev)
-  const isVercelCron = vercelCronSecret === process.env.CRON_SECRET;
-  const isAuthorized = !cronSecret || authHeader === `Bearer ${cronSecret}` || isVercelCron;
-  
-  if (!isAuthorized && cronSecret) {
+  // Fails closed: CRON_SECRET must be set (except in local development).
+  if (!isAuthorizedCron(req)) {
     console.warn("[Process Scheduled] Unauthorized access attempt");
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -94,6 +90,20 @@ export async function GET(req: NextRequest) {
   try {
     const now = Date.now();
     console.log(`[Process Scheduled] Checking for messages due at ${new Date(now).toISOString()}`);
+
+    // A message left in "sending" (e.g. the function timed out mid-send) is marked failed rather
+    // than retried: some recipients may already have it, so a person should decide whether to resend.
+    const stuckSnap = await db.collection("scheduledMessages").where("status", "==", "sending").get();
+    for (const d of stuckSnap.docs) {
+      const startedAt = typeof d.data().sendingStartedAt === "number" ? d.data().sendingStartedAt : 0;
+      if (now - startedAt > STUCK_SENDING_MS) {
+        await d.ref.update({
+          status: "failed",
+          error: "Timed out while sending. Some recipients may have received it; check before resending.",
+          updatedAt: now,
+        });
+      }
+    }
     
     // Get all pending scheduled messages that are due (scheduledAt <= now)
     // Note: We avoid orderBy to prevent needing a composite index
@@ -112,17 +122,22 @@ export async function GET(req: NextRequest) {
     }
 
     const rawMessages = snap.docs.map((d) => ({ id: d.id, ...d.data() } as Record<string, unknown> & { id: string }));
+    const isValid = (m: Record<string, unknown>) =>
+      typeof m.templateId === "string" &&
+      typeof m.audienceType === "string" &&
+      Array.isArray(m.channels) &&
+      typeof m.scheduledAt === "number" &&
+      typeof m.createdBy === "string";
+    // Malformed messages would otherwise stay "pending" forever and keep taking slots in the batch.
+    for (const m of rawMessages.filter((m) => !isValid(m))) {
+      await db.collection("scheduledMessages").doc(m.id).update({
+        status: "failed",
+        error: "Scheduled message is missing required fields.",
+        updatedAt: now,
+      });
+    }
     const messages: ScheduledMessage[] = rawMessages
-      .filter((msg) => {
-        const m = msg as Record<string, unknown>;
-        return (
-          typeof m.templateId === "string" &&
-          typeof m.audienceType === "string" &&
-          Array.isArray(m.channels) &&
-          typeof m.scheduledAt === "number" &&
-          typeof m.createdBy === "string"
-        );
-      })
+      .filter(isValid)
       .map((msg) => msg as unknown as ScheduledMessage)
       .sort((a, b) => a.scheduledAt - b.scheduledAt); // Sort by scheduledAt ascending
 
@@ -158,10 +173,15 @@ export async function GET(req: NextRequest) {
           continue;
         }
 
-        // Mark as sending
-        await db.collection("scheduledMessages").doc(msg.id).update({
-          status: "sending",
+        // Claim the message atomically so two overlapping cron runs can't both send it.
+        const msgRef = db.collection("scheduledMessages").doc(msg.id);
+        const claimed = await db.runTransaction(async (tx) => {
+          const fresh = await tx.get(msgRef);
+          if (!fresh.exists || fresh.data()?.status !== "pending") return false;
+          tx.update(msgRef, { status: "sending", sendingStartedAt: Date.now() });
+          return true;
         });
+        if (!claimed) continue;
 
         // Get sender info
         const senderSnap = await db.collection("members").doc(msg.createdBy).get();
@@ -176,7 +196,7 @@ export async function GET(req: NextRequest) {
           "";
 
         // Send the message using the shared send function
-        const useTemplateBody = (msg as any).useTemplateBody;
+        const useTemplateBody = (msg as ScheduledMessage & { useTemplateBody?: boolean }).useTemplateBody;
         const sendResult = await sendMessages({
           templateId: msg.templateId,
           eventId: msg.eventId || null,

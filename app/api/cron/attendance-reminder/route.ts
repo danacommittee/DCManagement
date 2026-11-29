@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { dayOfWeekInAppTz } from "@/lib/dates";
+import { isAuthorizedCron } from "@/lib/auth-server";
 import { db } from "@/lib/firebase-admin";
 import { getSubscriptionsByUserIds, sendPushNotification, isPushConfigured } from "@/lib/push";
 import { sendSmsGate, isSmsGateConfigured } from "@/lib/sms-gate";
@@ -16,7 +18,7 @@ Shukran,
 {{YourName}}`;
 
 /**
- * Cron: run at 8 AM daily. Sends SMS and/or push reminders to today's wrap-up team(s).
+ * Cron: run at 8 AM daily (APP_TIMEZONE; the day of week is computed in that zone). Sends SMS and/or push reminders to today's wrap-up team(s).
  * Order: team members first, then team leaders (per team).
  * E.g. Saturday 8 AM → members then leaders of the Saturday wrap-up team.
  * Configure in Vercel: crons: [{ path: "/api/cron/attendance-reminder", schedule: "0 8 * * *" }]
@@ -24,13 +26,8 @@ Shukran,
  * Optional env: PUSH_SENDER_NAME (default "Dana Committee - Houston") for {{YourName}}.
  */
 export async function GET(req: NextRequest) {
-  const vercelCronSecret = req.headers.get("x-vercel-cron-secret");
-  const authHeader = req.headers.get("Authorization");
-  const cronSecret = process.env.CRON_SECRET;
-  const isVercelCron = vercelCronSecret === cronSecret;
-  const isAuthorized = !cronSecret || authHeader === `Bearer ${cronSecret}` || isVercelCron;
-
-  if (!isAuthorized && cronSecret) {
+  // Fails closed: CRON_SECRET must be set (except in local development).
+  if (!isAuthorizedCron(req)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -40,7 +37,7 @@ export async function GET(req: NextRequest) {
 
   try {
     const now = new Date();
-    const todayDayOfWeek = now.getDay(); // 0=Sun, 1=Mon, ... 6=Sat
+    const todayDayOfWeek = dayOfWeekInAppTz(now); // 0=Sun … 6=Sat, in APP_TIMEZONE
 
     const [teamsSnap, membersSnap] = await Promise.all([
       db.collection("teams").get(),

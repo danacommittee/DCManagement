@@ -1,22 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
-import { authAdmin, db } from "@/lib/firebase-admin";
+import { db } from "@/lib/firebase-admin";
+import { requireMember } from "@/lib/auth-server";
 import { toE164 } from "@/lib/phone";
 
 export async function GET(req: NextRequest) {
-  const authHeader = req.headers.get("Authorization");
-  const token = authHeader?.replace("Bearer ", "");
-  if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const authResult = await requireMember(req);
+  if (authResult.error) return authResult.error;
+  const { me } = authResult;
   try {
-    const decoded = await authAdmin.verifyIdToken(token);
-    const email = decoded.email?.toLowerCase();
-    const membersSnap = await db.collection("members").where("email", "==", email).limit(1).get();
-    if (membersSnap.empty) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    const myRole = membersSnap.docs[0].data().role;
+    const myRole = me.role;
     if (myRole !== "super_admin" && myRole !== "admin") {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
-    const snap = await db.collection("members").orderBy("name").get();
+    // Sort in memory: orderBy("name") would silently drop members that have no name field.
+    const snap = await db.collection("members").get();
     const members = snap.docs.map((d) => {
       const x = d.data();
       const parts = [x.title, x.firstName, x.lastName].filter(Boolean).join(" ");
@@ -34,6 +32,7 @@ export async function GET(req: NextRequest) {
         teamIds: Array.isArray(x.teamIds) ? x.teamIds : [],
       };
     });
+    members.sort((a, b) => String(a.name).localeCompare(String(b.name)));
     return NextResponse.json({ members });
   } catch (e) {
     console.error(e);
@@ -42,15 +41,11 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const authHeader = req.headers.get("Authorization");
-  const token = authHeader?.replace("Bearer ", "");
-  if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const authResult = await requireMember(req);
+  if (authResult.error) return authResult.error;
+  const { me } = authResult;
   try {
-    const decoded = await authAdmin.verifyIdToken(token);
-    const email = decoded.email?.toLowerCase();
-    const membersSnap = await db.collection("members").where("email", "==", email).limit(1).get();
-    if (membersSnap.empty) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    if (membersSnap.docs[0].data().role !== "super_admin") {
+    if (me.role !== "super_admin") {
       return NextResponse.json({ error: "Only Super Admin can add members" }, { status: 403 });
     }
 
@@ -101,15 +96,11 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  const authHeader = req.headers.get("Authorization");
-  const token = authHeader?.replace("Bearer ", "");
-  if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const authResult = await requireMember(req);
+  if (authResult.error) return authResult.error;
+  const { me } = authResult;
   try {
-    const decoded = await authAdmin.verifyIdToken(token);
-    const email = decoded.email?.toLowerCase();
-    const membersSnap = await db.collection("members").where("email", "==", email).limit(1).get();
-    if (membersSnap.empty) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    if (membersSnap.docs[0].data().role !== "super_admin") {
+    if (me.role !== "super_admin") {
       return NextResponse.json({ error: "Only Super Admin can delete members" }, { status: 403 });
     }
 
@@ -117,12 +108,11 @@ export async function DELETE(req: NextRequest) {
     const ids = Array.isArray(body.ids) ? (body.ids as string[]).filter((id) => typeof id === "string") : [];
     if (ids.length === 0) return NextResponse.json({ error: "ids array required" }, { status: 400 });
 
-    const batch = db.batch();
-    for (const id of ids) {
-      const ref = db.collection("members").doc(id);
-      batch.delete(ref);
+    for (let i = 0; i < ids.length; i += 400) {
+      const batch = db.batch();
+      ids.slice(i, i + 400).forEach((id) => batch.delete(db.collection("members").doc(id)));
+      await batch.commit();
     }
-    await batch.commit();
     return NextResponse.json({ ok: true, deleted: ids.length });
   } catch (e) {
     console.error(e);

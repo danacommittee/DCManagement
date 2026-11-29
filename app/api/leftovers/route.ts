@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { authAdmin, db } from "@/lib/firebase-admin";
+import { db } from "@/lib/firebase-admin";
+import { requireMember } from "@/lib/auth-server";
 import type { LeftoverContainerType, LeftoverItem } from "@/types";
 
 const VALID_CONTAINER_TYPES = new Set<LeftoverContainerType>([
@@ -12,24 +13,16 @@ const VALID_CONTAINER_TYPES = new Set<LeftoverContainerType>([
   "crate",
 ]);
 
-async function requireAdmin(token: string | undefined) {
-  if (!token) return { error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
-  const decoded = await authAdmin.verifyIdToken(token);
-  const email = decoded.email?.toLowerCase();
-  const membersSnap = await db.collection("members").where("email", "==", email).limit(1).get();
-  if (membersSnap.empty) return { error: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };
-  const meDoc = membersSnap.docs[0];
-  const meData = meDoc.data();
-  const role = meData.role;
-  if (role !== "super_admin" && role !== "admin") {
-    return { error: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };
-  }
+async function requireAdmin(req: NextRequest) {
+  const authResult = await requireMember(req, ["admin", "super_admin"]);
+  if (authResult.error) return { error: authResult.error };
+  const meData = authResult.me.data;
   const myDisplayName =
     (meData.name && String(meData.name).trim()) ||
     [meData.title, meData.firstName, meData.lastName].filter(Boolean).join(" ") ||
     meData.email ||
     "";
-  return { myId: meDoc.id, myDisplayName };
+  return { myId: authResult.me.id, myDisplayName };
 }
 
 function parseItems(raw: unknown): LeftoverItem[] | null {
@@ -60,10 +53,8 @@ function docIdFor(eventId: string, date: string) {
 }
 
 export async function GET(req: NextRequest) {
-  const authHeader = req.headers.get("Authorization");
-  const token = authHeader?.replace("Bearer ", "");
   try {
-    const auth = await requireAdmin(token);
+    const auth = await requireAdmin(req);
     if ("error" in auth) return auth.error;
 
     const { searchParams } = new URL(req.url);
@@ -100,10 +91,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const authHeader = req.headers.get("Authorization");
-  const token = authHeader?.replace("Bearer ", "");
   try {
-    const auth = await requireAdmin(token);
+    const auth = await requireAdmin(req);
     if ("error" in auth) return auth.error;
 
     const body = await req.json();
@@ -157,10 +146,8 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  const authHeader = req.headers.get("Authorization");
-  const token = authHeader?.replace("Bearer ", "");
   try {
-    const auth = await requireAdmin(token);
+    const auth = await requireAdmin(req);
     if ("error" in auth) return auth.error;
 
     const { searchParams } = new URL(req.url);

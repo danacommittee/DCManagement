@@ -81,27 +81,28 @@ export function PushSubscribe() {
     }
   };
 
-  // Auto-run subscription once on first visit (permission default or already granted)
+  // Auto-run subscription once on first visit (permission default or already granted).
+  // Browser checks run in the timer callback so state isn't set synchronously inside the effect.
   useEffect(() => {
-    if (typeof window === "undefined" || !("Notification" in window) || !("serviceWorker" in navigator)) {
-      setStatus("unsupported");
-      return;
-    }
-    if (Notification.permission === "denied") {
-      setStatus("denied");
-      return;
-    }
-    try {
-      if (Notification.permission === "default" && localStorage.getItem(PUSH_DENIED_KEY)) {
-        setStatus("denied");
-        return;
-      }
-    } catch {
-      // ignore
-    }
     if (hasAutoRun.current) return;
     hasAutoRun.current = true;
     const timer = setTimeout(() => {
+      if (!("Notification" in window) || !("serviceWorker" in navigator)) {
+        setStatus("unsupported");
+        return;
+      }
+      if (Notification.permission === "denied") {
+        setStatus("denied");
+        return;
+      }
+      try {
+        if (Notification.permission === "default" && localStorage.getItem(PUSH_DENIED_KEY)) {
+          setStatus("denied");
+          return;
+        }
+      } catch {
+        // ignore
+      }
       subscribe();
     }, 800);
     return () => clearTimeout(timer);

@@ -170,15 +170,6 @@ export default function TeamsPage() {
     return a.name.localeCompare(b.name);
   });
 
-  if (profile?.role === "member") {
-    return (
-      <div>
-        <h1 className="mb-4 text-2xl font-semibold text-stone-900 dark:text-white">Teams</h1>
-        <p className="text-stone-500">You do not have access to this page.</p>
-      </div>
-    );
-  }
-
   const isSuperAdmin = profile?.role === "super_admin";
 
   const loadEventContext = async (eventId: string) => {
@@ -226,6 +217,16 @@ export default function TeamsPage() {
     }
     loadEventContext(selectedEventId);
   }, [selectedEventId]);
+
+  // Early return must come after all hooks (Rules of Hooks).
+  if (profile?.role === "member") {
+    return (
+      <div>
+        <h1 className="mb-4 text-2xl font-semibold text-stone-900 dark:text-white">Teams</h1>
+        <p className="text-stone-500">You do not have access to this page.</p>
+      </div>
+    );
+  }
 
   const startEditEventTeam = (teamId: string) => {
     if (!eventForContext) return;

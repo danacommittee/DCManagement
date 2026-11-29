@@ -1,20 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
-import { authAdmin, db } from "@/lib/firebase-admin";
+import { requireMember } from "@/lib/auth-server";
 import { saveSubscription, isPushConfigured } from "@/lib/push";
 
 export async function POST(req: NextRequest) {
   if (!isPushConfigured()) {
     return NextResponse.json({ error: "Push notifications are not configured" }, { status: 503 });
   }
-  const authHeader = req.headers.get("Authorization");
-  const token = authHeader?.replace("Bearer ", "");
-  if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const authResult = await requireMember(req);
+  if (authResult.error) return authResult.error;
+  const { me } = authResult;
   try {
-    const decoded = await authAdmin.verifyIdToken(token);
-    const email = decoded.email?.toLowerCase();
-    const membersSnap = await db.collection("members").where("email", "==", email).limit(1).get();
-    if (membersSnap.empty) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    const userId = membersSnap.docs[0].id;
+    const userId = me.id;
 
     const body = await req.json();
     const endpoint = typeof body.endpoint === "string" ? body.endpoint : "";

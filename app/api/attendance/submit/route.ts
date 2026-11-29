@@ -1,14 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
+import { todayInAppTz } from "@/lib/dates";
+import { findAttendanceDoc } from "@/lib/attendance";
 import { db } from "@/lib/firebase-admin";
 
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const token = body.token;
-    const teamId = body.teamId;
-    const presentIds = Array.isArray(body.presentIds) ? body.presentIds : [];
-    const absentIds = Array.isArray(body.absentIds) ? body.absentIds : [];
-    const date = body.date || new Date().toISOString().slice(0, 10);
+    const token = typeof body.token === "string" ? body.token : "";
+    const teamId = typeof body.teamId === "string" ? body.teamId : "";
+    const today = todayInAppTz();
+    const date = typeof body.date === "string" && body.date ? body.date.slice(0, 10) : today;
 
     if (!token || !teamId) {
       return NextResponse.json({ error: "token and teamId required" }, { status: 400 });
@@ -24,23 +25,40 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Link has expired" }, { status: 403 });
     }
 
+    // A link may only record attendance for days it was valid: from the day it was created up to today.
+    const linkStart = typeof link.createdAt === "number" ? todayInAppTz(link.createdAt) : today;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > today || date < linkStart) {
+      return NextResponse.json({ error: "This link can't record attendance for that date" }, { status: 403 });
+    }
+
     const teamSnap = await db.collection("teams").doc(teamId).get();
     if (!teamSnap.exists) return NextResponse.json({ error: "Team not found" }, { status: 400 });
 
-    const existing = await db.collection("attendance").where("teamId", "==", teamId).where("date", "==", date).limit(1).get();
+    // Only accept IDs of people actually on this team.
+    const teamMemberIds = new Set<string>(
+      Array.isArray(teamSnap.data()?.memberIds) ? (teamSnap.data()!.memberIds as string[]) : []
+    );
+    const onTeam = (ids: unknown) =>
+      Array.isArray(ids) ? [...new Set(ids.filter((id): id is string => typeof id === "string" && teamMemberIds.has(id)))] : [];
+    const presentIds = onTeam(body.presentIds);
+    const presentSet = new Set(presentIds);
+    const absentIds = onTeam(body.absentIds).filter((id) => !presentSet.has(id));
+
+    const existing = await findAttendanceDoc(teamId, date, null);
     const now = Date.now();
-    if (!existing.empty) {
-      await existing.docs[0].ref.update({
+    if (existing) {
+      await existing.ref.update({
         presentIds,
         absentIds,
         submittedBy: "link",
         updatedAt: now,
       });
-      return NextResponse.json({ ok: true, id: existing.docs[0].id });
+      return NextResponse.json({ ok: true, id: existing.id });
     }
     const ref = await db.collection("attendance").add({
       teamId,
       date,
+      eventId: null,
       submittedBy: "link",
       presentIds,
       absentIds,
@@ -75,17 +93,17 @@ export async function GET(req: NextRequest) {
     if (!teamSnap.exists) return NextResponse.json({ error: "Team not found" }, { status: 404 });
     const team = teamSnap.data();
     const memberIds = Array.isArray(team?.memberIds) ? (team.memberIds as string[]) : [];
-    const membersSnap = await db.collection("members").get();
-    const membersMap = Object.fromEntries(
-      membersSnap.docs.map((d) => {
-        const x = d.data();
-        const computedName = [x.title, x.firstName, x.lastName].filter(Boolean).join(" ") || x.email || d.id;
+    // Load only this team's members (public endpoint: don't read or return anyone else).
+    const memberDocs = memberIds.length > 0 ? await db.getAll(...memberIds.map((id) => db.collection("members").doc(id))) : [];
+    const members = memberDocs
+      .filter((d) => d.exists)
+      .map((d) => {
+        const x = d.data()!;
+        const computedName = [x.title, x.firstName, x.lastName].filter(Boolean).join(" ") || d.id;
         const name = x.name != null ? x.name : computedName;
-        return [d.id, { id: d.id, name, email: x.email }];
-      })
-    );
-    const members = memberIds.map((id) => membersMap[id]).filter(Boolean);
-    return NextResponse.json({ teamName: team?.name, members, date: new Date().toISOString().slice(0, 10) });
+        return { id: d.id, name };
+      });
+    return NextResponse.json({ teamName: team?.name, members, date: todayInAppTz() });
   } catch (e) {
     console.error(e);
     return NextResponse.json({ error: "Server error" }, { status: 500 });

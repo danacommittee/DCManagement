@@ -1,20 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
-import { authAdmin, db } from "@/lib/firebase-admin";
+import { todayInAppTz } from "@/lib/dates";
+import { db } from "@/lib/firebase-admin";
+import { requireMember } from "@/lib/auth-server";
 
 export async function PATCH(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const authHeader = req.headers.get("Authorization");
-  const token = authHeader?.replace("Bearer ", "");
-  if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const authResult = await requireMember(req);
+  if (authResult.error) return authResult.error;
+  const { me } = authResult;
   try {
-    const decoded = await authAdmin.verifyIdToken(token);
-    const email = decoded.email?.toLowerCase();
-    const membersSnap = await db.collection("members").where("email", "==", email).limit(1).get();
-    if (membersSnap.empty) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    const role = membersSnap.docs[0].data().role;
-    const myId = membersSnap.docs[0].id;
+    const role = me.role;
+    const myId = me.id;
     if (role !== "super_admin" && role !== "admin") {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
@@ -33,7 +31,7 @@ export async function PATCH(
     const recurrence = msgData.recurrence as string | undefined;
     const recurrenceEndDate = typeof msgData.recurrenceEndDate === "string" ? msgData.recurrenceEndDate.slice(0, 10) : null;
     const isRecurring = recurrence === "daily" || recurrence === "weekly";
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = todayInAppTz();
     const pastEndDate = recurrenceEndDate != null && recurrenceEndDate !== "" && todayStr > recurrenceEndDate;
 
     // Allow editing: pending messages, or sent/failed recurring messages until their end date (if any)
@@ -144,16 +142,12 @@ export async function DELETE(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const authHeader = req.headers.get("Authorization");
-  const token = authHeader?.replace("Bearer ", "");
-  if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const authResult = await requireMember(req);
+  if (authResult.error) return authResult.error;
+  const { me } = authResult;
   try {
-    const decoded = await authAdmin.verifyIdToken(token);
-    const email = decoded.email?.toLowerCase();
-    const membersSnap = await db.collection("members").where("email", "==", email).limit(1).get();
-    if (membersSnap.empty) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    const role = membersSnap.docs[0].data().role;
-    const myId = membersSnap.docs[0].id;
+    const role = me.role;
+    const myId = me.id;
     if (role !== "super_admin" && role !== "admin") {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }

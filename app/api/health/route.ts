@@ -13,7 +13,8 @@ export async function GET() {
     const message = e instanceof Error ? e.message : String(e);
     console.error("[health] Firebase check failed:", message);
     return NextResponse.json(
-      { ok: false, firebase: "failed", error: message },
+      // Details stay in the server logs; this endpoint is public.
+      { ok: false, firebase: "failed" },
       { status: 503 }
     );
   }

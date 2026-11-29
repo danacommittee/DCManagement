@@ -1,34 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
-import { authAdmin, db } from "@/lib/firebase-admin";
+import { todayInAppTz } from "@/lib/dates";
+import { db } from "@/lib/firebase-admin";
+import { requireMember } from "@/lib/auth-server";
 
 export async function GET(req: NextRequest) {
-  const authHeader = req.headers.get("Authorization");
-  const token = authHeader?.replace("Bearer ", "");
-  if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
+  const authResult = await requireMember(req);
+  if (authResult.error) return authResult.error;
+  const { me } = authResult;
   try {
-    const decoded = await authAdmin.verifyIdToken(token);
-    const email = decoded.email?.toLowerCase();
-    const membersSnap = await db.collection("members").where("email", "==", email).limit(1).get();
-    if (membersSnap.empty) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    const myId = me.id;
+    const myRole = me.role;
 
-    const meDoc = membersSnap.docs[0];
-    const myId = meDoc.id;
-    const meData = meDoc.data();
-    const rawRole = meData.role;
-    let myRole: "member" | "admin" | "super_admin";
-    if (typeof rawRole === "string") {
-      const normalized = rawRole.trim().toLowerCase().replace(/\s+/g, "_");
-      if (normalized === "admin" || normalized === "super_admin") {
-        myRole = normalized;
-      } else {
-        myRole = "member";
-      }
-    } else {
-      myRole = "member";
-    }
-
-    const today = new Date().toISOString().slice(0, 10);
+    const today = todayInAppTz();
 
     const [eventsSnap, teamsSnap] = await Promise.all([
       db.collection("events").get(),

@@ -1,22 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
-import { authAdmin, db } from "@/lib/firebase-admin";
+import { db } from "@/lib/firebase-admin";
+import { requireMember } from "@/lib/auth-server";
 import { toE164 } from "@/lib/phone";
 
 export async function PATCH(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const authHeader = req.headers.get("Authorization");
-  const token = authHeader?.replace("Bearer ", "");
-  if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const authResult = await requireMember(req);
+  if (authResult.error) return authResult.error;
+  const { me } = authResult;
   try {
-    const decoded = await authAdmin.verifyIdToken(token);
-    const email = decoded.email?.toLowerCase();
-    const membersSnap = await db.collection("members").where("email", "==", email).limit(1).get();
-    if (membersSnap.empty) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     const { id } = await params;
-    const myId = membersSnap.docs[0].id;
-    const myRole = membersSnap.docs[0].data().role as string | undefined;
+    const myId = me.id;
+    const myRole = me.role as string | undefined;
     const isSuperAdmin =
       typeof myRole === "string" &&
       myRole.trim().toLowerCase().replace(/\s+/g, "_") === "super_admin";
@@ -26,6 +23,9 @@ export async function PATCH(
     if (!isSelf && !isSuperAdmin) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
+    const targetRef = db.collection("members").doc(id);
+    const targetSnap = await targetRef.get();
+    if (!targetSnap.exists) return NextResponse.json({ error: "Member not found" }, { status: 404 });
     const body = await req.json();
     const updates: Record<string, unknown> = { updatedAt: Date.now() };
     // Only Super Admin can change roles/teamIds; members/admins can edit their own profile fields + notification prefs
@@ -49,7 +49,13 @@ export async function PATCH(
       }
     }
     if (isSuperAdmin && typeof body.email === "string") {
-      updates.email = body.email.trim().toLowerCase();
+      const newEmail = body.email.trim().toLowerCase();
+      if (!newEmail) return NextResponse.json({ error: "Email cannot be empty" }, { status: 400 });
+      const clash = await db.collection("members").where("email", "==", newEmail).limit(2).get();
+      if (clash.docs.some((d) => d.id !== id)) {
+        return NextResponse.json({ error: "Another member already uses this email" }, { status: 409 });
+      }
+      updates.email = newEmail;
     }
     if (typeof body.name === "string") updates.name = body.name;
     if (isSuperAdmin && Array.isArray(body.teamIds)) updates.teamIds = body.teamIds;
@@ -58,15 +64,14 @@ export async function PATCH(
     if (typeof body.notifySms === "boolean") updates.notifySms = body.notifySms;
 
     if (updates.title !== undefined || updates.firstName !== undefined || updates.lastName !== undefined) {
-      const snap = await db.collection("members").doc(id).get();
-      const data = snap.data() != null ? snap.data()! : {};
+      const data = targetSnap.data() ?? {};
       const title = (updates.title as string) != null && (updates.title as string) !== "" ? (updates.title as string) : (data.title != null ? data.title : "");
       const firstName = (updates.firstName as string) != null && (updates.firstName as string) !== "" ? (updates.firstName as string) : (data.firstName != null ? data.firstName : "");
       const lastName = (updates.lastName as string) != null && (updates.lastName as string) !== "" ? (updates.lastName as string) : (data.lastName != null ? data.lastName : "");
       updates.name = [title, firstName, lastName].filter(Boolean).join(" ") || data.email || "";
     }
 
-    await db.collection("members").doc(id).update(updates);
+    await targetRef.update(updates);
     return NextResponse.json({ ok: true });
   } catch (e) {
     console.error(e);
@@ -78,15 +83,11 @@ export async function DELETE(
   _req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const authHeader = _req.headers.get("Authorization");
-  const token = authHeader?.replace("Bearer ", "");
-  if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const authResult = await requireMember(_req);
+  if (authResult.error) return authResult.error;
+  const { me } = authResult;
   try {
-    const decoded = await authAdmin.verifyIdToken(token);
-    const email = decoded.email?.toLowerCase();
-    const membersSnap = await db.collection("members").where("email", "==", email).limit(1).get();
-    if (membersSnap.empty) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    if (membersSnap.docs[0].data().role !== "super_admin") {
+    if (me.role !== "super_admin") {
       return NextResponse.json({ error: "Only Super Admin can delete members" }, { status: 403 });
     }
     const { id } = await params;

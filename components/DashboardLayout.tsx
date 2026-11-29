@@ -48,13 +48,13 @@ export default function DashboardLayout({
   const pathname = usePathname();
   const router = useRouter();
   const { profile, signOut } = useAuth();
+  const [sidebarOpen, setSidebarOpen] = useState(false);
 
   if (!profile) {
     return null;
   }
 
   const nav = navByRole[profile.role];
-  const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const closeSidebar = () => setSidebarOpen(false);
 

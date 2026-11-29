@@ -1,35 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
-import { authAdmin, db } from "@/lib/firebase-admin";
+import { todayInAppTz } from "@/lib/dates";
+import { db } from "@/lib/firebase-admin";
+import { requireMember } from "@/lib/auth-server";
+import { attendanceQuery, findAttendanceDoc } from "@/lib/attendance";
 
 export async function GET(req: NextRequest) {
-  const authHeader = req.headers.get("Authorization");
-  const token = authHeader?.replace("Bearer ", "");
-  if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const authResult = await requireMember(req);
+  if (authResult.error) return authResult.error;
+  const { me } = authResult;
   try {
-    const decoded = await authAdmin.verifyIdToken(token);
-    const email = decoded.email?.toLowerCase();
-    const membersSnap = await db.collection("members").where("email", "==", email).limit(1).get();
-    if (membersSnap.empty) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    const meDoc = membersSnap.docs[0];
-    const myId = meDoc.id;
-    const meData = meDoc.data();
-    const myDisplayName =
-      (meData.name && String(meData.name).trim()) ||
-      [meData.title, meData.firstName, meData.lastName].filter(Boolean).join(" ") ||
-      meData.email ||
-      "";
-    const rawRole = meData.role;
-    let myRole: "member" | "admin" | "super_admin";
-    if (typeof rawRole === "string") {
-      const normalized = rawRole.trim().toLowerCase().replace(/\s+/g, "_");
-      if (normalized === "admin" || normalized === "super_admin") {
-        myRole = normalized;
-      } else {
-        myRole = "member";
-      }
-    } else {
-      myRole = "member";
-    }
+    const myId = me.id;
+    const myRole = me.role;
 
     const { searchParams } = new URL(req.url);
     const eventId = searchParams.get("eventId");
@@ -39,7 +20,7 @@ export async function GET(req: NextRequest) {
     const to = searchParams.get("to");
     const expandMembers = searchParams.get("expand") === "members";
 
-    const snap = await db.collection("attendance").orderBy("date", "desc").limit(500).get();
+    const snap = await attendanceQuery({ date, from, to }).get();
     let records = snap.docs.map((d) => {
       const x = d.data();
       return {
@@ -99,7 +80,7 @@ export async function GET(req: NextRequest) {
 
       // Base members + leaders from team document
       let memberIds: string[] = Array.isArray(teamData?.memberIds) ? (teamData!.memberIds as string[]) : [];
-      let leaderIds: string[] = [];
+      const leaderIds: string[] = [];
       if (teamData?.leaderId) leaderIds.push(String(teamData.leaderId));
       if (teamData?.leader2Id) leaderIds.push(String(teamData.leader2Id));
 
@@ -180,42 +161,26 @@ function distanceMeters(
 }
 
 export async function POST(req: NextRequest) {
-  const authHeader = req.headers.get("Authorization");
-  const token = authHeader?.replace("Bearer ", "");
-  if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const authResult = await requireMember(req);
+  if (authResult.error) return authResult.error;
+  const { me } = authResult;
   try {
-    const decoded = await authAdmin.verifyIdToken(token);
-    const email = decoded.email?.toLowerCase();
-    const membersSnap = await db.collection("members").where("email", "==", email).limit(1).get();
-    if (membersSnap.empty) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    const meDoc = membersSnap.docs[0];
-    const myId = meDoc.id;
-    const meData = meDoc.data();
+    const myId = me.id;
+    const meData = me.data;
     const myDisplayName =
       (meData.name && String(meData.name).trim()) ||
       [meData.title, meData.firstName, meData.lastName].filter(Boolean).join(" ") ||
       meData.email ||
       "";
-    const rawRole = meData.role;
-    let myRole: "member" | "admin" | "super_admin";
-    if (typeof rawRole === "string") {
-      const normalized = rawRole.trim().toLowerCase().replace(/\s+/g, "_");
-      if (normalized === "admin" || normalized === "super_admin") {
-        myRole = normalized;
-      } else {
-        myRole = "member";
-      }
-    } else {
-      myRole = "member";
-    }
+    const myRole = me.role;
 
     const body = await req.json();
     const memberSelf = body.memberSelf === true;
     const eventId = typeof body.eventId === "string" ? body.eventId : null;
     const teamId = body.teamId;
     const date = body.date;
-    let presentIds = Array.isArray(body.presentIds) ? body.presentIds : [];
-    let absentIds = Array.isArray(body.absentIds) ? body.absentIds : [];
+    const presentIds = Array.isArray(body.presentIds) ? body.presentIds : [];
+    const absentIds = Array.isArray(body.absentIds) ? body.absentIds : [];
     const startTime = typeof body.startTime === "string" ? body.startTime.trim() : null;
     const endTime = typeof body.endTime === "string" ? body.endTime.trim() : null;
     const notes = typeof body.notes === "string" ? body.notes.trim() : null;
@@ -223,7 +188,7 @@ export async function POST(req: NextRequest) {
     const lng = typeof body.lng === "number" ? body.lng : null;
 
     if (!teamId || !date) return NextResponse.json({ error: "teamId and date required" }, { status: 400 });
-    const today = new Date().toISOString().slice(0, 10);
+    const today = todayInAppTz();
     if (date > today) return NextResponse.json({ error: "Cannot submit attendance for future dates" }, { status: 403 });
 
     const teamSnap = await db.collection("teams").doc(teamId).get();
@@ -276,15 +241,13 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      let existingQuery = db.collection("attendance").where("teamId", "==", teamId).where("date", "==", date);
       // Keep event and ad-hoc attendance separate
-      existingQuery = eventId ? existingQuery.where("eventId", "==", eventId) : existingQuery.where("eventId", "==", null);
-      const existing = await existingQuery.limit(1).get();
+      const existing = await findAttendanceDoc(teamId, date, eventId);
       const now = Date.now();
       let newPresent: string[];
       let newAbsent: string[];
-      if (!existing.empty) {
-        const x = existing.docs[0].data();
+      if (existing) {
+        const x = existing.data();
         const present = Array.isArray(x.presentIds) ? x.presentIds : [];
         const absent = Array.isArray(x.absentIds) ? x.absentIds : [];
         newPresent = present.includes(myId) ? present : [...present.filter((id: string) => id !== myId), myId];
@@ -294,7 +257,7 @@ export async function POST(req: NextRequest) {
         newAbsent = memberIds.filter((id) => id !== myId);
       }
       const docData = {
-        ...(eventId ? { eventId } : {}),
+        eventId: eventId ?? null,
         teamId,
         date,
         submittedBy: myId,
@@ -303,9 +266,9 @@ export async function POST(req: NextRequest) {
         absentIds: newAbsent,
         updatedAt: now,
       };
-      if (!existing.empty) {
-        await existing.docs[0].ref.update(docData);
-        return NextResponse.json({ ok: true, id: existing.docs[0].id });
+      if (existing) {
+        await existing.ref.update(docData);
+        return NextResponse.json({ ok: true, id: existing.id });
       }
       const ref = await db.collection("attendance").add({
         ...docData,
@@ -336,12 +299,10 @@ export async function POST(req: NextRequest) {
       if (date < fromStr || date > toStr) return NextResponse.json({ error: "Date not in event range" }, { status: 403 });
     }
 
-    let existingQuery = db.collection("attendance").where("teamId", "==", teamId).where("date", "==", date);
-    existingQuery = eventId ? existingQuery.where("eventId", "==", eventId) : existingQuery.where("eventId", "==", null);
-    const existing = await existingQuery.limit(1).get();
+    const existing = await findAttendanceDoc(teamId, date, eventId);
     const now = Date.now();
     const docData: Record<string, unknown> = {
-      ...(eventId ? { eventId } : {}),
+      eventId: eventId ?? null,
       presentIds,
       absentIds,
       submittedBy: myId,
@@ -351,9 +312,9 @@ export async function POST(req: NextRequest) {
     if (startTime != null) docData.startTime = startTime;
     if (endTime != null) docData.endTime = endTime;
     if (notes != null) docData.notes = notes;
-    if (!existing.empty) {
-      await existing.docs[0].ref.update(docData);
-      return NextResponse.json({ ok: true, id: existing.docs[0].id });
+    if (existing) {
+      await existing.ref.update(docData);
+      return NextResponse.json({ ok: true, id: existing.id });
     }
     const ref = await db.collection("attendance").add({
       teamId,
@@ -364,7 +325,7 @@ export async function POST(req: NextRequest) {
       absentIds,
       createdAt: now,
       updatedAt: now,
-      ...(eventId ? { eventId } : {}),
+      eventId: eventId ?? null,
       ...(startTime != null ? { startTime } : {}),
       ...(endTime != null ? { endTime } : {}),
       ...(notes != null ? { notes } : {}),

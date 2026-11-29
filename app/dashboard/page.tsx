@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { getAuthHeaders } from "@/lib/api";
 import { Card, CardHeader, cardLinkClassName } from "@/components/Card";
-import { PushSubscribe } from "@/components/PushSubscribe";
 
 interface RecentAttendanceItem {
   id: string;

@@ -1,18 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
-import { authAdmin, db } from "@/lib/firebase-admin";
+import { todayInAppTz } from "@/lib/dates";
+import { db } from "@/lib/firebase-admin";
+import { requireMember } from "@/lib/auth-server";
 
 export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const authHeader = req.headers.get("Authorization");
-  const token = authHeader?.replace("Bearer ", "");
-  if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const authResult = await requireMember(req);
+  if (authResult.error) return authResult.error;
   try {
-    const decoded = await authAdmin.verifyIdToken(token);
-    const email = decoded.email?.toLowerCase();
-    const membersSnap = await db.collection("members").where("email", "==", email).limit(1).get();
-    if (membersSnap.empty) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
     const { id } = await params;
     const snap = await db.collection("events").doc(id).get();
@@ -58,15 +55,11 @@ export async function PATCH(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const authHeader = req.headers.get("Authorization");
-  const token = authHeader?.replace("Bearer ", "");
-  if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const authResult = await requireMember(req);
+  if (authResult.error) return authResult.error;
+  const { me } = authResult;
   try {
-    const decoded = await authAdmin.verifyIdToken(token);
-    const email = decoded.email?.toLowerCase();
-    const membersSnap = await db.collection("members").where("email", "==", email).limit(1).get();
-    if (membersSnap.empty) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    if (membersSnap.docs[0].data().role !== "super_admin") {
+    if (me.role !== "super_admin") {
       return NextResponse.json({ error: "Only Super Admin can update events" }, { status: 403 });
     }
 
@@ -85,7 +78,7 @@ export async function PATCH(
       const evData = snap.data()!;
       const eventStartDate = (evData.dateFrom as string).slice(0, 10);
       const eventEndDate = (evData.dateTo as string).slice(0, 10);
-      const todayStr = new Date().toISOString().slice(0, 10);
+      const todayStr = todayInAppTz();
       // Only allow setting daily times on or after the event start date (no future events).
       if (todayStr < eventStartDate) {
         return NextResponse.json({ error: "Cannot set event times before the event starts" }, { status: 403 });
@@ -117,15 +110,11 @@ export async function DELETE(
   _req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const authHeader = _req.headers.get("Authorization");
-  const token = authHeader?.replace("Bearer ", "");
-  if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const authResult = await requireMember(_req);
+  if (authResult.error) return authResult.error;
+  const { me } = authResult;
   try {
-    const decoded = await authAdmin.verifyIdToken(token);
-    const email = decoded.email?.toLowerCase();
-    const membersSnap = await db.collection("members").where("email", "==", email).limit(1).get();
-    if (membersSnap.empty) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    if (membersSnap.docs[0].data().role !== "super_admin") {
+    if (me.role !== "super_admin") {
       return NextResponse.json({ error: "Only Super Admin can delete events" }, { status: 403 });
     }
     const { id } = await params;

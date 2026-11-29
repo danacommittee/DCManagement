@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback } from "react";
+import { today } from "@/lib/dates";
+import { useState, useRef, useCallback } from "react";
 import { CATS, MEALS, type CatKey, type MenuItem } from "@/utils/ashara-label-generator/menuData";
 import "./label-generator.css";
 
@@ -20,7 +21,7 @@ function catColorStyle(hex: string): React.CSSProperties {
 }
 
 function todayISO() {
-  return new Date().toISOString().slice(0, 10);
+  return today();
 }
 
 function formatDate(iso: string) {
@@ -47,24 +48,23 @@ function LabelCell({ item, dateStr }: { item: MenuItem; dateStr: string }) {
   );
 }
 
+function rowsForMeal(mealId: string): LabelRow[] {
+  const meal = MEALS.find((m) => m.id === mealId);
+  if (!meal) return [];
+  return meal.items.map((item) => ({ ...item, qty: 1, checked: !!item.name }));
+}
+
 export default function LabelGenerator() {
   const [mealId, setMealId] = useState("n1");
   const [prepDate, setPrepDate] = useState(todayISO);
   const [labelSize, setLabelSize] = useState<"small" | "large">("small");
-  const [rows, setRows] = useState<LabelRow[]>([]);
+  const [rows, setRows] = useState<LabelRow[]>(() => rowsForMeal("n1"));
   const printAreaRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    const meal = MEALS.find((m) => m.id === mealId);
-    if (!meal) return;
-    setRows(
-      meal.items.map((item) => ({
-        ...item,
-        qty: 1,
-        checked: !!item.name,
-      }))
-    );
-  }, [mealId]);
+  const selectMeal = (id: string) => {
+    setMealId(id);
+    setRows(rowsForMeal(id));
+  };
 
   const updateRow = useCallback((idx: number, field: keyof LabelRow, value: string | number | boolean) => {
     setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, [field]: value } : r)));
@@ -107,7 +107,7 @@ export default function LabelGenerator() {
             id="lg-meal"
             style={{ minWidth: 260 }}
             value={mealId}
-            onChange={(e) => setMealId(e.target.value)}
+            onChange={(e) => selectMeal(e.target.value)}
           >
             {MEALS.map((m) => (
               <option key={m.id} value={m.id}>

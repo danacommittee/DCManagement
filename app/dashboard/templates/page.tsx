@@ -58,11 +58,21 @@ export default function TemplatesPage() {
   };
 
   useEffect(() => {
-    if (profile?.role === "member") {
-      setLoading(false);
-      return;
-    }
-    fetchTemplates();
+    if (profile?.role === "member") return;
+    let cancelled = false;
+    getAuthHeaders()
+      .then((headers) => fetch("/api/templates", { headers }))
+      .then(async (res) => {
+        if (cancelled) return;
+        if (res.ok) setTemplates((await res.json()).templates);
+        setLoading(false);
+      })
+      .catch(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [profile?.role]);
 
   const create = async () => {

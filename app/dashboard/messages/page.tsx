@@ -1,5 +1,6 @@
 "use client";
 
+import { today } from "@/lib/dates";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/context/ToastContext";
@@ -1027,7 +1028,7 @@ export default function MessagesPage() {
                         {(() => {
                           const isRecurring = msg.recurrence === "daily" || msg.recurrence === "weekly";
                           const endDate = typeof msg.recurrenceEndDate === "string" ? msg.recurrenceEndDate.slice(0, 10) : null;
-                          const todayStr = new Date().toISOString().slice(0, 10);
+                          const todayStr = today();
                           const pastEndDate = endDate != null && endDate !== "" && todayStr > endDate;
                           const showEdit =
                             msg.status === "pending" ||
@@ -1100,7 +1101,7 @@ export default function MessagesPage() {
                                 setError(err);
                                 toast(err, "error");
                               }
-                            } catch (e) {
+                            } catch {
                               setError("Failed to delete scheduled message");
                               toast("Failed to delete scheduled message", "error");
                             }
@@ -1370,7 +1371,7 @@ export default function MessagesPage() {
                                   setError(err);
                                   toast(err, "error");
                                 }
-                              } catch (e) {
+                              } catch {
                                 setError("Failed to update scheduled message");
                                 toast("Failed to update scheduled message", "error");
                               }

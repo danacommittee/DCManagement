@@ -206,7 +206,7 @@ export default function TemplatesPage() {
         </div>
       )}
       {loading ? (
-        <p className="text-stone-500">Loading...</p>
+        <p className="text-stone-500">Loading…</p>
       ) : (
         <div className="space-y-4">
           {templates.map((t) => (

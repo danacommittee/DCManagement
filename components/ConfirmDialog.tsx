@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+
 interface ConfirmDialogProps {
   open: boolean;
   title: string;
@@ -9,6 +11,8 @@ interface ConfirmDialogProps {
   onConfirm: () => void;
   onCancel: () => void;
   variant?: "danger" | "default";
+  /** When set, the confirm button stays off until this exact text is typed. */
+  requireText?: string;
 }
 
 export function ConfirmDialog({
@@ -20,8 +24,11 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
   variant = "default",
+  requireText,
 }: ConfirmDialogProps) {
+  const [typed, setTyped] = useState("");
   if (!open) return null;
+  const blocked = !!requireText && typed.trim() !== requireText;
 
   const isDanger = variant === "danger";
 
@@ -47,18 +54,36 @@ export function ConfirmDialog({
         <p id="confirm-message" className="mb-6 text-sm text-stone-600 dark:text-stone-400">
           {message}
         </p>
+        {requireText && (
+          <label className="mb-6 block text-sm text-stone-600 dark:text-stone-400">
+            Type <span className="font-semibold text-stone-900 dark:text-white">{requireText}</span> to confirm
+            <input
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+              autoFocus
+              className="mt-2 min-h-[44px] w-full rounded-lg border border-stone-300 bg-white px-3 text-stone-900 dark:border-stone-600 dark:bg-stone-900 dark:text-white"
+            />
+          </label>
+        )}
         <div className="flex justify-end gap-3">
           <button
             type="button"
-            onClick={onCancel}
+            onClick={() => {
+              setTyped("");
+              onCancel();
+            }}
             className="min-h-[44px] rounded-lg border border-stone-300 px-4 py-2 text-sm font-medium text-stone-700 hover:bg-stone-100 dark:border-stone-600 dark:text-stone-300 dark:hover:bg-stone-700"
           >
             {cancelLabel}
           </button>
           <button
             type="button"
-            onClick={onConfirm}
-            className={`min-h-[44px] rounded-lg px-4 py-2 text-sm font-medium text-white ${
+            onClick={() => {
+              setTyped("");
+              onConfirm();
+            }}
+            disabled={blocked}
+            className={`min-h-[44px] rounded-lg px-4 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50 ${
               isDanger
                 ? "bg-red-600 hover:bg-red-700"
                 : "bg-amber-600 hover:bg-amber-700"

@@ -4,7 +4,9 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { getAuthHeaders } from "@/lib/api";
-import { getDatesInRange, today } from "@/lib/dates";
+import { formatDay, formatDayRange, getDatesInRange, today } from "@/lib/dates";
+import Link from "next/link";
+import { Button, ButtonLink, EmptyState, PageHeader, SkeletonRows } from "@/components/ui";
 import { getWeekdaysInRange as getWeekdaysInRangeUtil } from "@/lib/default-teams";
 import type { Event as EventType } from "@/types";
 import type { Team } from "@/types";
@@ -138,6 +140,11 @@ export default function EventsPage() {
   const nextMonth = () =>
     setCalendarMonth((m) => (m.month === 11 ? { year: m.year + 1, month: 0 } : { year: m.year, month: m.month + 1 }));
 
+  const goToThisMonth = () => {
+    const d = new Date();
+    setCalendarMonth({ year: d.getFullYear(), month: d.getMonth() });
+  };
+
   const getEventsForDate = (dateStr: string) => {
     return events.filter((ev) => {
       const dates = getDatesInRangeFromEvent(ev);
@@ -200,26 +207,21 @@ export default function EventsPage() {
   const EventCalendar = () => {
     const todayStr = today();
     return (
-      <div className="rounded-xl border border-stone-200 bg-white p-4 dark:border-stone-700 dark:bg-stone-800">
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="font-medium text-stone-900 dark:text-white">
+      <div className="rounded-xl border border-line bg-surface p-3 md:p-4">
+        <div className="mb-4 flex items-center justify-between gap-2">
+          <h2 className="text-[17px] font-semibold text-foreground">
             {new Date(calendarMonth.year, calendarMonth.month).toLocaleString("default", { month: "long", year: "numeric" })}
           </h2>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={prevMonth}
-              className="rounded border border-stone-300 px-2 py-1 text-sm dark:border-stone-600 hover:bg-stone-100 dark:hover:bg-stone-700"
-            >
-              ←
-            </button>
-            <button
-              type="button"
-              onClick={nextMonth}
-              className="rounded border border-stone-300 px-2 py-1 text-sm dark:border-stone-600 hover:bg-stone-100 dark:hover:bg-stone-700"
-            >
-              →
-            </button>
+          <div className="flex gap-1">
+            <Button variant="ghost" onClick={goToThisMonth} className="px-3">
+              Today
+            </Button>
+            <Button variant="ghost" onClick={prevMonth} aria-label="Previous month" className="px-3">
+              <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M15 6l-6 6 6 6" /></svg>
+            </Button>
+            <Button variant="ghost" onClick={nextMonth} aria-label="Next month" className="px-3">
+              <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M9 6l6 6-6 6" /></svg>
+            </Button>
           </div>
         </div>
         <div className="grid grid-cols-7 gap-1 text-center text-xs text-stone-500 dark:text-stone-400">
@@ -230,16 +232,15 @@ export default function EventsPage() {
         <div className="mt-2 grid grid-cols-7 gap-1">
           {calendarDays.map((cell, i) => {
             if (!cell.dateStr) {
-              return <div key={i} className="min-h-[80px] rounded bg-stone-50 dark:bg-stone-900/50" />;
+              return <div key={i} className="min-h-[52px] md:min-h-[80px]" />;
             }
             const dayEvents = getEventsForDate(cell.dateStr);
-            const isPast = cell.dateStr <= todayStr;
             const isToday = cell.dateStr === todayStr;
           return (
             <div
               key={i}
-              className={`min-h-[80px] rounded border p-1 ${
-                isToday ? "border-amber-400 bg-amber-50/50 dark:border-amber-600 dark:bg-amber-950/30" : "border-stone-200 bg-stone-50/50 dark:border-stone-700 dark:bg-stone-900/50"
+              className={`min-h-[52px] min-w-0 rounded-lg border p-1 md:min-h-[80px] ${
+                isToday ? "border-primary" : "border-line"
               }`}
             >
               <div className="text-right text-sm font-medium text-stone-700 dark:text-stone-300">{cell.dateStr ? parseInt(cell.dateStr.split("-")[2], 10) : ""}</div>
@@ -249,12 +250,13 @@ export default function EventsPage() {
                     key={ev.id}
                     type="button"
                     onClick={(e) => handleEventClick(e, ev, cell.dateStr!)}
-                    className="w-full truncate rounded bg-amber-200 px-1 py-0.5 text-left text-xs font-medium text-amber-900 hover:bg-amber-300 dark:bg-amber-800 dark:text-amber-100 dark:hover:bg-amber-700"
+                    title={ev.name}
+                    className="block w-full truncate rounded bg-stone-200 px-1 py-0.5 text-left text-[11px] font-medium text-stone-800 hover:bg-stone-300 dark:bg-stone-700 dark:text-stone-100 dark:hover:bg-stone-600 md:text-xs"
                   >
                     {ev.name}
                   </button>
                 ))}
-                {dayEvents.length > 3 && <div className="text-xs text-stone-500">+{dayEvents.length - 3} more</div>}
+                {dayEvents.length > 3 && <div className="text-[11px] text-muted">{dayEvents.length - 3} more</div>}
               </div>
             </div>
           );
@@ -270,7 +272,7 @@ export default function EventsPage() {
             onClick={() => goToEventDetail(eventMenu.event)}
             className="block w-full px-4 py-2 text-left text-sm hover:bg-stone-100 dark:hover:bg-stone-700"
           >
-            Event detail
+            Open event
           </button>
           {isSuperAdmin && (
             <button
@@ -287,7 +289,7 @@ export default function EventsPage() {
               onClick={() => goToAttendance(eventMenu.event, eventMenu.date)}
               className="block w-full px-4 py-2 text-left text-sm hover:bg-stone-100 dark:hover:bg-stone-700"
             >
-              Attendance ({eventMenu.date})
+              Attendance for {formatDay(eventMenu.date, { relative: true })}
             </button>
           )}
           {isMember && eventMenu.date <= todayStr && (
@@ -296,7 +298,7 @@ export default function EventsPage() {
               onClick={() => goToAttendance(eventMenu.event, eventMenu.date)}
               className="block w-full px-4 py-2 text-left text-sm hover:bg-stone-100 dark:hover:bg-stone-700"
             >
-              Mark my attendance ({eventMenu.date})
+              Check in for {formatDay(eventMenu.date, { relative: true })}
             </button>
           )}
         </div>
@@ -305,36 +307,99 @@ export default function EventsPage() {
     );
   };
 
-  if (loading) return <p className="text-stone-500">Loading…</p>;
+  if (loading) {
+    return (
+      <div>
+        <PageHeader title="Events" />
+        <SkeletonRows rows={5} />
+      </div>
+    );
+  }
+
+  const todayStr = today();
+  const byStart = [...events].sort((a, b) => a.dateFrom.localeCompare(b.dateFrom));
+  const happeningNow = byStart.filter((e) => e.dateFrom.slice(0, 10) <= todayStr && todayStr <= e.dateTo.slice(0, 10));
+  const upcoming = byStart.filter((e) => e.dateFrom.slice(0, 10) > todayStr);
+  const past = byStart.filter((e) => e.dateTo.slice(0, 10) < todayStr).reverse();
+
+  const EventRow = ({ ev, now }: { ev: EventType; now?: boolean }) => (
+    <li className="flex flex-wrap items-center justify-between gap-3 border-b border-line py-3 last:border-b-0">
+      <Link href={`/dashboard/events/${ev.id}`} className="min-w-0 flex-1 hover:underline">
+        <span className="block truncate text-[15px] font-medium text-foreground">{ev.name}</span>
+        <span className="block text-[13px] text-muted">
+          {formatDayRange(ev.dateFrom, ev.dateTo, todayStr)}, {ev.teamIds?.length ?? 0} teams
+        </span>
+      </Link>
+      {now && (
+        <ButtonLink
+          href={`/dashboard/attendance?eventId=${ev.id}&date=${todayStr}`}
+          variant={isMember ? "primary" : "secondary"}
+        >
+          {isMember ? "Check in" : "Mark attendance"}
+        </ButtonLink>
+      )}
+    </li>
+  );
 
   return (
     <div>
-      <h1 className="mb-6 text-2xl font-semibold text-stone-900 dark:text-white">Events</h1>
+      <PageHeader
+        title="Events"
+        actions={
+          isSuperAdmin && (
+            <>
+              {teams.length === 0 && (
+                <Button onClick={seedTeams} disabled={seeding}>
+                  {seeding ? "Adding teams…" : "Add default teams"}
+                </Button>
+              )}
+              <Button variant={showForm ? "secondary" : "primary"} onClick={() => setShowForm(!showForm)}>
+                {showForm ? "Cancel" : "Create event"}
+              </Button>
+            </>
+          )
+        }
+      />
 
-      {isSuperAdmin && (
-        <div className="mb-6 flex flex-wrap gap-3">
-          <button
-            type="button"
-            onClick={() => setShowForm(!showForm)}
-            className="rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700"
-          >
-            {showForm ? "Cancel" : "Create event"}
-          </button>
-          {teams.length === 0 && (
-            <button
-              type="button"
-              onClick={seedTeams}
-              disabled={seeding}
-              className="rounded-lg border border-stone-300 px-4 py-2 text-sm dark:border-stone-600 disabled:opacity-50"
-            >
-              {seeding ? "Seeding…" : "Seed default teams"}
-            </button>
+      {!showForm && (
+        <div className="mb-6 grid gap-6 lg:grid-cols-2">
+          <section className="rounded-xl border border-line bg-surface px-4 py-2">
+            <h2 className="pt-2 text-[17px] font-semibold text-foreground">
+              {happeningNow.length > 0 ? "Happening now" : "Coming up"}
+            </h2>
+            {happeningNow.length === 0 && upcoming.length === 0 ? (
+              <div className="py-4">
+                <EmptyState
+                  title="No upcoming events"
+                  body={isSuperAdmin ? "Create the next event so teams know when they're on." : "New events will show up here."}
+                />
+              </div>
+            ) : (
+              <ul>
+                {happeningNow.map((ev) => (
+                  <EventRow key={ev.id} ev={ev} now />
+                ))}
+                {(happeningNow.length > 0 ? upcoming.slice(0, 2) : upcoming.slice(0, 4)).map((ev) => (
+                  <EventRow key={ev.id} ev={ev} />
+                ))}
+              </ul>
+            )}
+          </section>
+          {past.length > 0 && (
+            <section className="rounded-xl border border-line bg-surface px-4 py-2">
+              <h2 className="pt-2 text-[17px] font-semibold text-foreground">Recent</h2>
+              <ul>
+                {past.slice(0, 4).map((ev) => (
+                  <EventRow key={ev.id} ev={ev} />
+                ))}
+              </ul>
+            </section>
           )}
         </div>
       )}
 
       {showForm && isSuperAdmin && (
-        <div className="mb-8 rounded-xl border border-stone-200 bg-white p-6 dark:border-stone-700 dark:bg-stone-800">
+        <div className="mb-8 rounded-xl border border-line bg-surface p-4 md:p-6">
           <h2 className="mb-4 font-medium text-stone-900 dark:text-white">New event</h2>
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
@@ -344,7 +409,7 @@ export default function EventsPage() {
                 value={form.name}
                 onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
                 className="w-full rounded border border-stone-300 px-3 py-2 text-sm dark:border-stone-600 dark:bg-stone-700 dark:text-white"
-                placeholder="e.g. Ramadan 2025"
+                placeholder="Ashara 1449H"
               />
             </div>
             <div />

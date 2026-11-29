@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { todayInAppTz } from "@/lib/dates";
+import { addDays, dayOfWeekInAppTz, todayInAppTz } from "@/lib/dates";
+import { attendanceQuery } from "@/lib/attendance";
 import { db } from "@/lib/firebase-admin";
 import { requireMember } from "@/lib/auth-server";
 
@@ -11,10 +12,13 @@ export async function GET(req: NextRequest) {
     const myRole = me.role;
     const myId = me.id;
 
+    const today = todayInAppTz();
+    const rateFrom = addDays(today, -29);
     const [membersSnap2, teamsSnap, attendanceSnap, messagesSnap, eventsSnap, templatesSnap] = await Promise.all([
       db.collection("members").get(),
       db.collection("teams").get(),
-      db.collection("attendance").orderBy("date", "desc").limit(100).get(),
+      // Last 30 days, used for the attendance rate and "recent" lists.
+      attendanceQuery({ from: rateFrom, to: today }).get(),
       db.collection("messages").orderBy("sentAt", "desc").limit(10).get(),
       db.collection("events").get(),
       db.collection("templates").get(),
@@ -94,9 +98,8 @@ export async function GET(req: NextRequest) {
       totalMembers = myLeadMemberIds.size;
     }
 
-    const today = todayInAppTz();
-    const todaySnap = await db.collection("attendance").where("date", "==", today).get();
-    const submittedTeamIdsToday = new Set(todaySnap.docs.map((d) => d.data().teamId as string));
+    const todayDocs = attendanceSnap.docs.filter((d) => d.data().date === today);
+    const submittedTeamIdsToday = new Set(todayDocs.map((d) => d.data().teamId as string));
     const teamsToRemind =
       myRole === "super_admin"
         ? teamsSnap.docs.map((t) => t.id).filter((tid) => !submittedTeamIdsToday.has(tid))
@@ -117,13 +120,72 @@ export async function GET(req: NextRequest) {
       attendanceRate = totalExpected > 0 ? Math.round((totalPresent / totalExpected) * 100) : null;
     }
 
+    // ——— What's happening today ———
+    const eventsToday = eventsSnap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as { name?: string; dateFrom?: string; dateTo?: string; teamIds?: string[] }) }))
+      .filter((e) => {
+        const from = (e.dateFrom || "").slice(0, 10);
+        const to = (e.dateTo || "").slice(0, 10);
+        return from && to && from <= today && today <= to;
+      })
+      .map((e) => ({
+        id: e.id,
+        name: e.name || "Event",
+        dateFrom: (e.dateFrom || "").slice(0, 10),
+        dateTo: (e.dateTo || "").slice(0, 10),
+        teamIds: Array.isArray(e.teamIds) ? e.teamIds : [],
+      }));
+
+    const dow = dayOfWeekInAppTz();
+    const teamInfo = (tid: string) => {
+      const t = teamsSnap.docs.find((d) => d.id === tid);
+      const x = t?.data() ?? {};
+      return {
+        id: tid,
+        name: (x.name as string) || "Team",
+        memberNames: ((x.memberIds as string[]) || []).map((id) => memberNameById.get(id)).filter(Boolean) as string[],
+        leaderNames: [x.leaderId, x.leader2Id].filter(Boolean).map((id) => memberNameById.get(id as string)).filter(Boolean) as string[],
+      };
+    };
+    const wrapUpToday = teamsSnap.docs
+      .filter((t) => t.data().isWrapUp === true && t.data().dayOfWeek === dow)
+      .map((t) => teamInfo(t.id));
+
+    // Teams whose attendance matters today: an admin's own teams, or (super admin) teams in
+    // today's events plus today's wrap-up team.
+    const todayTeamIds =
+      myRole === "admin"
+        ? leadTeamIds
+        : [...new Set([...eventsToday.flatMap((e) => e.teamIds), ...wrapUpToday.map((t) => t.id)])];
+    const todayTeams = todayTeamIds
+      .map((tid) => {
+        const rec = todayDocs.find((d) => d.data().teamId === tid);
+        const x = rec?.data();
+        const ev = eventsToday.find((e) => e.teamIds.includes(tid));
+        return {
+          id: tid,
+          name: teamNameById.get(tid) ?? "Team",
+          eventId: ev?.id ?? null,
+          marked: !!rec,
+          presentCount: x ? ((x.presentIds as string[]) || []).length : 0,
+          absentCount: x ? ((x.absentIds as string[]) || []).length : 0,
+          memberCount: ((teamsSnap.docs.find((d) => d.id === tid)?.data().memberIds as string[]) || []).length,
+        };
+      })
+      .sort((a, b) => Number(a.marked) - Number(b.marked) || a.name.localeCompare(b.name));
+
     return NextResponse.json({
+      today,
       totalMembers,
       totalTeams,
       attendanceRate,
+      attendanceRateDays: 30,
       recentAttendance,
       recentMessages,
       teamsWithoutAttendanceToday,
+      eventsToday: eventsToday.map(({ teamIds, ...e }) => ({ ...e, teamCount: teamIds.length })),
+      wrapUpToday,
+      todayTeams,
     });
   } catch (e) {
     console.error(e);

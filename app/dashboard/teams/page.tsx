@@ -326,7 +326,7 @@ export default function TeamsPage() {
       </div>
 
       {loading ? (
-        <p className="text-stone-500">Loading...</p>
+        <p className="text-stone-500">Loading…</p>
       ) : selectedEventId ? (
         <div className="space-y-4">
           {eventLoading ? (
@@ -428,7 +428,7 @@ export default function TeamsPage() {
               >
                 <option value="name-asc">Name (A–Z)</option>
                 <option value="name-desc">Name (Z–A)</option>
-                <option value="size-desc">Member count (high → low)</option>
+                <option value="size-desc">Most members first</option>
               </select>
             </div>
           </div>

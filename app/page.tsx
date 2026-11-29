@@ -23,7 +23,7 @@ export default function Home() {
   if (loading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-stone-100 dark:bg-stone-900">
-        <p className="text-stone-600 dark:text-stone-400">Loading...</p>
+        <p className="text-stone-600 dark:text-stone-400">Loading…</p>
       </div>
     );
   }

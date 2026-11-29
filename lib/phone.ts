@@ -19,3 +19,12 @@ export function toE164(phone: string | null | undefined): string | null {
   // Longer (e.g. with country code): use as-is with +
   return "+" + digits;
 }
+
+/** Display a phone number for people: "+18327574991" → "(832) 757-4991". Non-US numbers are left as is. */
+export function formatPhone(phone: string | null | undefined): string {
+  if (!phone) return "";
+  const digits = phone.replace(/\D/g, "");
+  const us = digits.length === 11 && digits.startsWith("1") ? digits.slice(1) : digits.length === 10 ? digits : null;
+  if (!us) return phone;
+  return `(${us.slice(0, 3)}) ${us.slice(3, 6)}-${us.slice(6)}`;
+}

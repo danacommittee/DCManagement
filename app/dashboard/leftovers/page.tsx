@@ -6,17 +6,11 @@ import { useToast } from "@/context/ToastContext";
 import { getAuthHeaders } from "@/lib/api";
 import { Card, CardHeader } from "@/components/Card";
 import { getDatesInRange } from "@/lib/dates";
+import { formatDay } from "@/lib/dates";
 import { LEFTOVER_CONTAINER_TYPES, leftoverContainerLabel } from "@/lib/leftovers";
 import type { Event } from "@/types";
 import type { LeftoverContainerType, LeftoverItem } from "@/types";
 
-function weekdayForDate(dateStr: string): string {
-  try {
-    return new Date(dateStr + "T12:00:00").toLocaleDateString(undefined, { weekday: "long" });
-  } catch {
-    return "";
-  }
-}
 
 function newItemId() {
   return typeof crypto !== "undefined" && crypto.randomUUID
@@ -221,7 +215,7 @@ export default function LeftoversPage() {
 
   return (
     <div>
-      <h1 className="mb-2 text-2xl font-semibold text-stone-900 dark:text-white">Leftover Entry</h1>
+      <h1 className="mb-2 text-2xl font-semibold text-stone-900 dark:text-white">Leftovers</h1>
       <p className="mb-6 text-sm text-stone-600 dark:text-stone-400">
         Record leftover containers by event day. Add entries, then save when finished.
       </p>
@@ -263,7 +257,7 @@ export default function LeftoversPage() {
               <option value="">Select day</option>
               {eventDates.map((d) => (
                 <option key={d} value={d}>
-                  {weekdayForDate(d)} — {d}
+                  {formatDay(d, { relative: true })}
                 </option>
               ))}
             </select>
@@ -273,7 +267,7 @@ export default function LeftoversPage() {
           <p className="mt-3 text-sm text-stone-500 dark:text-stone-400">
             Recording leftovers for <span className="font-medium text-stone-700 dark:text-stone-300">{selectedEvent.name}</span> on{" "}
             <span className="font-medium text-stone-700 dark:text-stone-300">
-              {weekdayForDate(selectedDate)}, {selectedDate}
+              {formatDay(selectedDate, { relative: true })}
             </span>
             {lastSavedAt != null && (
               <>
@@ -380,10 +374,10 @@ export default function LeftoversPage() {
                 <table className="min-w-full divide-y divide-stone-200 text-sm dark:divide-stone-600">
                   <thead className="bg-stone-50 dark:bg-stone-700/50">
                     <tr>
-                      <th className="px-4 py-3 text-left text-xs font-medium uppercase text-stone-500 dark:text-stone-400">Container</th>
-                      <th className="px-4 py-3 text-left text-xs font-medium uppercase text-stone-500 dark:text-stone-400">Contents</th>
-                      <th className="px-4 py-3 text-center text-xs font-medium uppercase text-stone-500 dark:text-stone-400">Count</th>
-                      <th className="px-4 py-3 text-right text-xs font-medium uppercase text-stone-500 dark:text-stone-400">Actions</th>
+                      <th className="px-4 py-3 text-left text-[13px] font-medium text-stone-500 dark:text-stone-400">Container</th>
+                      <th className="px-4 py-3 text-left text-[13px] font-medium text-stone-500 dark:text-stone-400">Contents</th>
+                      <th className="px-4 py-3 text-center text-[13px] font-medium text-stone-500 dark:text-stone-400">Count</th>
+                      <th className="px-4 py-3 text-right text-[13px] font-medium text-stone-500 dark:text-stone-400">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-stone-200 dark:divide-stone-600">

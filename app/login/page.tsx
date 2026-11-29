@@ -19,7 +19,7 @@ export default function LoginPage() {
   if (loading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-stone-100 dark:bg-stone-900">
-        <p className="text-stone-600">Loading...</p>
+        <p className="text-stone-600">Loading…</p>
       </div>
     );
   }

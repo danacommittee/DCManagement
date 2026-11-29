@@ -38,7 +38,7 @@ export default function DashboardRootLayout({
   if (loading || !profile) {
     return (
       <div className="flex min-h-screen items-center justify-center">
-        <p className="text-stone-600">Loading...</p>
+        <p className="text-stone-600">Loading…</p>
       </div>
     );
   }

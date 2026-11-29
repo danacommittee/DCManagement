@@ -6,6 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { getAuthHeaders } from "@/lib/api";
 import { getDatesInRange, today } from "@/lib/dates";
+import { formatDayRange } from "@/lib/dates";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import type { Event as EventType } from "@/types";
 import type { Member } from "@/types";
@@ -367,7 +368,7 @@ export default function EventDetailPage() {
             <>
               <h1 className="text-2xl font-semibold text-stone-900 dark:text-white">{event.name}</h1>
               <p className="mt-1 text-stone-500 dark:text-stone-400">
-                {new Date(event.dateFrom).toLocaleString()} – {new Date(event.dateTo).toLocaleString()}
+                {formatDayRange(event.dateFrom, event.dateTo)}
               </p>
             </>
           )}

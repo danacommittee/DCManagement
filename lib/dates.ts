@@ -57,3 +57,36 @@ export function getDatesInRange(dateFrom: string, dateTo: string): string[] {
   }
   return out;
 }
+
+/**
+ * Friendly label for a YYYY-MM-DD date: "Sat, Nov 28" (adds the year when it isn't this year).
+ * Pass `relative` to say "Today" / "Yesterday" / "Tomorrow" when it applies.
+ */
+export function formatDay(date: string, opts: { relative?: boolean; todayStr?: string } = {}): string {
+  const d = (date || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return date;
+  const t = opts.todayStr ?? today();
+  if (opts.relative) {
+    if (d === t) return "Today";
+    if (d === addDays(t, -1)) return "Yesterday";
+    if (d === addDays(t, 1)) return "Tomorrow";
+  }
+  const dt = new Date(d + "T00:00:00Z");
+  const sameYear = d.slice(0, 4) === t.slice(0, 4);
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: "UTC",
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    ...(sameYear ? {} : { year: "numeric" }),
+  }).format(dt);
+}
+
+/** "Nov 28 – Dec 7" style range for events. */
+export function formatDayRange(from: string, to: string, todayStr: string = today()): string {
+  const a = (from || "").slice(0, 10);
+  const b = (to || "").slice(0, 10);
+  if (!a) return "";
+  if (!b || a === b) return formatDay(a, { todayStr });
+  return `${formatDay(a, { todayStr })} – ${formatDay(b, { todayStr })}`;
+}

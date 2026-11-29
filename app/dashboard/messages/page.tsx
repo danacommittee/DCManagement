@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/context/ToastContext";
 import { getAuthHeaders } from "@/lib/api";
+import { Button, Field, PageHeader, Select, SkeletonRows, TextInput } from "@/components/ui";
 import type { Template } from "@/types";
 import type { Team } from "@/types";
 import type { Member } from "@/types";
@@ -47,6 +48,7 @@ function getTeamsForEvent(
 }
 
 export default function MessagesPage() {
+  const [memberFilter, setMemberFilter] = useState("");
   const { profile } = useAuth();
   const [templates, setTemplates] = useState<Template[]>([]);
   const [teams, setTeams] = useState<Team[]>([]);
@@ -379,7 +381,7 @@ export default function MessagesPage() {
         
         // All succeeded
         setSuccess({
-          message: data.message || "Message sent successfully",
+          message: data.message || "",
           sent,
           failed,
           recipientCount,
@@ -490,391 +492,336 @@ export default function MessagesPage() {
     );
   }
 
+  const noRecipientsChosen =
+    (audienceType === "individual" && audienceIds.length === 0 && !audienceId) ||
+    (audienceType === "sub_team" && !audienceId);
+  const sendBlocked =
+    sending || scheduling || !templateId || channels.filter((c) => c !== "whatsapp").length === 0 || noRecipientsChosen;
+  const peopleCount = canFetchRecipients ? recipients.length : 0;
+  const filteredPickMembers = memberFilter.trim()
+    ? members.filter((m) => (m.name || "").toLowerCase().includes(memberFilter.trim().toLowerCase()))
+    : members;
+  const stepClass = "rounded-xl border border-line bg-surface p-4 md:p-6";
+  const StepTitle = ({ n, children }: { n: number; children: React.ReactNode }) => (
+    <h2 className="mb-4 flex items-center gap-3 text-[17px] font-semibold text-foreground">
+      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-line text-[13px] tabular-nums text-muted">{n}</span>
+      {children}
+    </h2>
+  );
+  const audienceOptions: { value: typeof audienceType; label: string }[] = [
+    { value: "entire_team", label: "Everyone" },
+    { value: "sub_team", label: "One team" },
+    { value: "individual", label: "Pick people" },
+  ];
+  const channelLabel: Record<string, string> = { email: "Email", sms: "Text message", push: "App notification" };
+
   return (
     <div>
-      <h1 className="mb-6 text-2xl font-semibold text-stone-900 dark:text-white">Send Message</h1>
+      <PageHeader title="Send message" />
       {loading ? (
-        <p className="text-stone-500">Loading...</p>
+        <SkeletonRows rows={6} />
       ) : (
-        <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
-        <div className="min-w-0 flex-1 space-y-4 rounded-xl border border-stone-200 bg-white p-6 dark:border-stone-700 dark:bg-stone-800 lg:max-w-lg">
-          <div>
-            <label className="mb-1 block text-sm font-medium text-stone-700 dark:text-stone-300">Template</label>
-            <select
-              value={templateId}
-              onChange={(e) => {
-                const v = e.target.value;
-                setTemplateId(v);
-                setSuccess(null);
-                setError(null);
-                saveLastUsed({ templateId: v });
-              }}
-              className="w-full rounded border border-stone-300 px-3 py-2 text-sm dark:border-stone-600 dark:bg-stone-700 dark:text-white"
-            >
-              <option value="">Select template</option>
-              {templatesSorted.map((t) => (
-                <option key={t.id} value={t.id}>{t.name}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="mb-1 block text-sm font-medium text-stone-700 dark:text-stone-300">Event (optional)</label>
-            <select
-              value={eventId}
-              onChange={(e) => {
-                const v = e.target.value;
-                setEventId(v);
-                saveLastUsed({ eventId: v });
-              }}
-              className="w-full rounded border border-stone-300 px-3 py-2 text-sm dark:border-stone-600 dark:bg-stone-700 dark:text-white"
-            >
-              <option value="">No event (default teams)</option>
-              {events.map((ev) => (
-                <option key={ev.id} value={ev.id}>{ev.name}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="mb-1 block text-sm font-medium text-stone-700 dark:text-stone-300">Audience</label>
-            <select
-              value={audienceType}
-              onChange={(e) => {
-                const next = e.target.value as typeof audienceType;
-                setAudienceType(next);
-                if (next === "individual") {
-                  setAudienceId("");
-                  setAudienceIds([]);
-                } else {
-                  setAudienceIds([]);
-                }
-              }}
-              className="w-full rounded border border-stone-300 px-3 py-2 text-sm dark:border-stone-600 dark:bg-stone-700 dark:text-white"
-            >
-              <option value="entire_team">Entire team</option>
-              <option value="sub_team">Sub-team</option>
-              <option value="individual">Individual (select multiple)</option>
-            </select>
-          </div>
-          {audienceType === "sub_team" && (
-            <div>
-              <label className="mb-1 block text-sm font-medium text-stone-700 dark:text-stone-300">
-                Team {eventId ? "(event’s teams)" : "(default teams)"}
-              </label>
-              <select
-                value={audienceId}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  setAudienceId(v);
-                  saveLastUsed({ audienceId: v });
-                }}
-                className="w-full rounded border border-stone-300 px-3 py-2 text-sm dark:border-stone-600 dark:bg-stone-700 dark:text-white"
-              >
-                <option value="">Select team</option>
-                {teamsForPicker.map((t) => (
-                  <option key={t.id} value={t.id}>{t.name}</option>
-                ))}
-              </select>
-            </div>
-          )}
-          {audienceType === "individual" && (
-            <div>
-              <div className="mb-1 flex items-center justify-between gap-2">
-                <label className="block text-sm font-medium text-stone-700 dark:text-stone-300">Members (select one or more)</label>
-                <div className="flex gap-2">
+        <div className="mx-auto max-w-2xl space-y-4">
+          <section className={stepClass}>
+            <StepTitle n={1}>Who gets it</StepTitle>
+            <div className="space-y-4">
+              <Field label="Event" hint={eventId ? "Team lists use this event's teams." : "Uses the regular teams."}>
+                <Select
+                  value={eventId}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setEventId(v);
+                    saveLastUsed({ eventId: v });
+                  }}
+                >
+                  <option value="">No event</option>
+                  {events.map((ev) => (
+                    <option key={ev.id} value={ev.id}>
+                      {ev.name}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+
+              <div role="radiogroup" aria-label="Who gets it" className="grid grid-cols-3 overflow-hidden rounded-lg border border-line">
+                {audienceOptions.map((o, i) => (
                   <button
+                    key={o.value}
                     type="button"
+                    role="radio"
+                    aria-checked={audienceType === o.value}
                     onClick={() => {
-                      setAudienceIds(members.map((m) => m.id));
-                      setAudienceId("");
-                    }}
-                    className="text-xs font-medium text-amber-600 hover:underline dark:text-amber-400"
-                  >
-                    Select all
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
+                      setAudienceType(o.value);
+                      if (o.value === "individual") setAudienceId("");
                       setAudienceIds([]);
-                      setAudienceId("");
                     }}
-                    className="text-xs font-medium text-stone-500 hover:underline dark:text-stone-400"
+                    className={`min-h-[44px] px-2 text-[15px] ${i > 0 ? "border-l border-line" : ""} ${
+                      audienceType === o.value ? "bg-stone-100 font-medium text-foreground dark:bg-stone-800" : "text-muted hover:text-foreground"
+                    }`}
                   >
-                    Clear all
+                    {o.label}
                   </button>
-                </div>
+                ))}
               </div>
-              <div className="max-h-48 overflow-y-auto rounded border border-stone-300 bg-stone-50/50 py-2 pl-2 dark:border-stone-600 dark:bg-stone-900/30">
-                {members.map((m) => (
-                  <label key={m.id} className="flex cursor-pointer items-center gap-2 py-1 pl-2 text-sm text-stone-700 dark:text-stone-300">
-                    <input
-                      type="checkbox"
-                      checked={audienceIds.includes(m.id)}
-                      onChange={() => {
-                        setAudienceIds((prev) =>
-                          prev.includes(m.id) ? prev.filter((id) => id !== m.id) : [...prev, m.id]
-                        );
+
+              {audienceType === "sub_team" && (
+                <Field label="Team">
+                  <Select
+                    value={audienceId}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      setAudienceId(v);
+                      saveLastUsed({ audienceId: v });
+                    }}
+                  >
+                    <option value="">Choose a team</option>
+                    {teamsForPicker.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              )}
+
+              {audienceType === "individual" && (
+                <div>
+                  <div className="mb-2 flex items-center gap-2">
+                    <TextInput
+                      type="search"
+                      value={memberFilter}
+                      onChange={(e) => setMemberFilter(e.target.value)}
+                      placeholder="Find someone"
+                      aria-label="Find someone"
+                    />
+                    <Button
+                      variant="ghost"
+                      onClick={() => {
+                        setAudienceIds(audienceIds.length === members.length ? [] : members.map((m) => m.id));
                         setAudienceId("");
                       }}
-                      className="rounded border-stone-300"
-                    />
-                    <span>{m.name}{m.email ? ` (${m.email})` : ""}</span>
-                  </label>
-                ))}
-              </div>
-              <p className="mt-1 text-xs text-stone-500 dark:text-stone-400">
-                {audienceIds.length === 0 ? "No members selected" : `${audienceIds.length} selected`}
-              </p>
-            </div>
-          )}
-          <div>
-            <label className="mb-2 block text-sm font-medium text-stone-700 dark:text-stone-300">Channels (select one or more)</label>
-            <div className="flex flex-wrap gap-4">
-              {(["email", "sms", "push", "whatsapp"] as const).map((ch) => {
-                const isWhatsApp = ch === "whatsapp";
-                return (
-                  <label
-                    key={ch}
-                    className={`flex items-center gap-2 ${isWhatsApp ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={channels.includes(ch)}
-                      onChange={() => toggleChannel(ch)}
-                      disabled={isWhatsApp}
-                      className="rounded border-stone-300"
-                    />
-                    <span className="text-sm capitalize text-stone-700 dark:text-stone-300">
-                        {ch === "whatsapp"
-                          ? "WhatsApp (coming soon)"
-                          : ch === "sms"
-                          ? "SMS"
-                          : ch === "push"
-                          ? "Push notification"
-                          : "Email"}
-                    </span>
-                  </label>
-                );
-              })}
-            </div>
-          </div>
-          {channels.includes("email") && (
-            <div>
-              <label className="mb-1 block text-sm font-medium text-stone-700 dark:text-stone-300">Email subject (optional)</label>
-              <input
-                type="text"
-                value={emailSubject}
-                onChange={(e) => setEmailSubject(e.target.value)}
-                placeholder="Defaults to template name if blank"
-                className="w-full rounded border border-stone-300 px-3 py-2 text-sm dark:border-stone-600 dark:bg-stone-700 dark:text-white dark:placeholder-stone-400"
-              />
-            </div>
-          )}
-          {canFetchRecipients && (
-            <div>
-              <label className="mb-1 block text-sm font-medium text-stone-700 dark:text-stone-300">Recipients ({recipients.length})</label>
-              {recipientsLoading ? (
-                <p className="text-sm text-stone-500">Loading…</p>
-              ) : recipients.length === 0 ? (
-                <p className="text-sm text-stone-500">No recipients for this selection.</p>
-              ) : (
-                <ul className="max-h-48 list-inside list-disc overflow-y-auto rounded border border-stone-200 bg-stone-50/50 py-2 pl-4 pr-2 text-sm text-stone-700 dark:border-stone-600 dark:bg-stone-900/30 dark:text-stone-300">
-                  {recipients.map((r) => (
-                    <li key={r.id}>{r.name}</li>
-                  ))}
-                </ul>
+                      className="shrink-0 px-3"
+                    >
+                      {audienceIds.length === members.length ? "Clear" : "Everyone"}
+                    </Button>
+                  </div>
+                  <div className="max-h-64 overflow-y-auto rounded-lg border border-line">
+                    {filteredPickMembers.map((m) => (
+                      <label key={m.id} className="flex min-h-[44px] cursor-pointer items-center gap-3 border-b border-line px-3 text-[15px] text-foreground last:border-b-0">
+                        <input
+                          type="checkbox"
+                          checked={audienceIds.includes(m.id)}
+                          onChange={() => {
+                            setAudienceIds((prev) => (prev.includes(m.id) ? prev.filter((id) => id !== m.id) : [...prev, m.id]));
+                            setAudienceId("");
+                          }}
+                          className="h-4 w-4 rounded border-line"
+                        />
+                        <span className="truncate">{m.name}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {canFetchRecipients && (
+                <div className="rounded-lg bg-stone-100 px-4 py-3 dark:bg-stone-800">
+                  {recipientsLoading ? (
+                    <p className="text-[15px] text-muted">Counting people…</p>
+                  ) : recipients.length === 0 ? (
+                    <p className="text-[15px] text-muted">No one matches this choice yet.</p>
+                  ) : (
+                    <details>
+                      <summary className="cursor-pointer text-[15px] text-foreground">
+                        <span className="font-semibold tabular-nums">{recipients.length}</span> {recipients.length === 1 ? "person" : "people"} will get this.{" "}
+                        <span className="text-muted underline underline-offset-4">Show names</span>
+                      </summary>
+                      <p className="mt-2 text-[13px] leading-relaxed text-muted">{recipients.map((r) => r.name).join(", ")}</p>
+                    </details>
+                  )}
+                </div>
               )}
             </div>
-          )}
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={send}
-              disabled={
-                sending ||
-                scheduling ||
-                !templateId ||
-                channels.filter((c) => c !== "whatsapp").length === 0 ||
-                (audienceType === "individual" && audienceIds.length === 0 && !audienceId)
-              }
-              className="flex-1 rounded-lg bg-amber-600 py-2.5 font-medium text-white hover:bg-amber-700 disabled:opacity-50"
-            >
-              {sending ? "Sending..." : "Send"}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const next = !showScheduleForm;
-                setShowScheduleForm(next);
-                if (next) {
-                  const inOneHour = new Date(Date.now() + 60 * 60 * 1000);
-                  setScheduleDateTime(toLocalDatetimeLocalString(inOneHour));
-                }
-              }}
-              disabled={
-                sending ||
-                scheduling ||
-                !templateId ||
-                channels.filter((c) => c !== "whatsapp").length === 0 ||
-                (audienceType === "individual" && audienceIds.length === 0 && !audienceId)
-              }
-              className="flex-1 rounded-lg border-2 border-amber-600 bg-white py-2.5 font-medium text-amber-600 hover:bg-amber-50 disabled:opacity-50 dark:border-amber-500 dark:bg-stone-800 dark:text-amber-400 dark:hover:bg-stone-700"
-            >
-              Schedule Send
-            </button>
-          </div>
-          {showScheduleForm && (
-            <div className="rounded-lg border border-stone-200 bg-stone-50 p-4 dark:border-stone-600 dark:bg-stone-900/30">
-              <label className="mb-2 block text-sm font-medium text-stone-700 dark:text-stone-300">
-                Schedule Date & Time (first run)
-              </label>
-              <input
-                type="datetime-local"
-                value={scheduleDateTime}
-                onChange={(e) => setScheduleDateTime(e.target.value)}
-                min={toLocalDatetimeLocalString(new Date())}
-                className="mb-3 w-full rounded border border-stone-300 px-3 py-2 text-sm dark:border-stone-600 dark:bg-stone-700 dark:text-white"
-              />
-              <div className="mb-3">
-                <label className="mb-1 block text-sm font-medium text-stone-700 dark:text-stone-300">Recurring</label>
-                <div className="flex flex-wrap gap-3">
-                  {(["none", "daily", "weekly"] as const).map((opt) => (
-                    <label key={opt} className="flex cursor-pointer items-center gap-2 text-sm">
-                      <input
-                        type="radio"
-                        name="scheduleRecurrence"
-                        checked={scheduleRecurrence === opt}
-                        onChange={() => setScheduleRecurrence(opt)}
-                        className="rounded border-stone-300"
-                      />
-                      <span className="text-stone-700 dark:text-stone-300">
-                        {opt === "none" ? "One-time" : opt === "daily" ? "Every day" : "Every week"}
-                      </span>
-                    </label>
-                  ))}
-                </div>
-                {scheduleRecurrence === "daily" && (
-                  <div className="mt-2 flex items-center gap-2">
-                    <span className="text-sm text-stone-600 dark:text-stone-400">at</span>
-                    <input
-                      type="time"
-                      value={scheduleRecurrenceTime}
-                      onChange={(e) => setScheduleRecurrenceTime(e.target.value)}
-                      className="rounded border border-stone-300 px-2 py-1.5 text-sm dark:border-stone-600 dark:bg-stone-700 dark:text-white"
-                    />
-                  </div>
-                )}
-                {scheduleRecurrence === "weekly" && (
-                  <div className="mt-2 flex flex-wrap items-center gap-2">
-                    <span className="text-sm text-stone-600 dark:text-stone-400">Every</span>
-                    <select
-                      value={scheduleRecurrenceDayOfWeek}
-                      onChange={(e) => setScheduleRecurrenceDayOfWeek(Number(e.target.value))}
-                      className="rounded border border-stone-300 px-2 py-1.5 text-sm dark:border-stone-600 dark:bg-stone-700 dark:text-white"
-                    >
-                      {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day, i) => (
-                        <option key={day} value={i}>{day}</option>
-                      ))}
-                    </select>
-                    <span className="text-sm text-stone-600 dark:text-stone-400">at</span>
-                    <input
-                      type="time"
-                      value={scheduleRecurrenceTime}
-                      onChange={(e) => setScheduleRecurrenceTime(e.target.value)}
-                      className="rounded border border-stone-300 px-2 py-1.5 text-sm dark:border-stone-600 dark:bg-stone-700 dark:text-white"
-                    />
-                  </div>
-                )}
-                {(scheduleRecurrence === "daily" || scheduleRecurrence === "weekly") && (
-                  <div className="mt-2">
-                    <label className="mr-2 text-sm text-stone-600 dark:text-stone-400">End date (optional)</label>
-                    <input
-                      type="date"
-                      value={scheduleRecurrenceEndDate}
-                      onChange={(e) => setScheduleRecurrenceEndDate(e.target.value)}
-                      className="rounded border border-stone-300 px-2 py-1.5 text-sm dark:border-stone-600 dark:bg-stone-700 dark:text-white"
-                    />
-                  </div>
-                )}
-              </div>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={scheduleSend}
-                  disabled={scheduling || !scheduleDateTime}
-                  className="flex-1 rounded-lg bg-amber-600 py-2 text-sm font-medium text-white hover:bg-amber-700 disabled:opacity-50"
-                >
-                  {scheduling ? "Scheduling..." : "Confirm Schedule"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowScheduleForm(false);
-                    setScheduleDateTime("");
-                    setScheduleRecurrence("none");
-                    setScheduleRecurrenceTime("09:00");
-                    setScheduleRecurrenceDayOfWeek(1);
-                    setScheduleRecurrenceEndDate("");
-                  }}
-                  className="rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm font-medium text-stone-700 hover:bg-stone-50 dark:border-stone-600 dark:bg-stone-800 dark:text-stone-300 dark:hover:bg-stone-700"
-                >
-                  Cancel
-                </button>
-              </div>
-            </div>
-          )}
-          {success && (
-            <div className={`rounded-lg p-3 text-sm ${success.failed > 0 ? "bg-amber-50 dark:bg-amber-900/20" : "bg-green-50 dark:bg-green-900/20"}`}>
-              <p className={`font-medium ${success.failed > 0 ? "text-amber-800 dark:text-amber-200" : "text-green-800 dark:text-green-200"}`}>
-                {success.failed > 0 ? "⚠ Partial success" : "✓ Message sent successfully!"}
-              </p>
-              <p className={`mt-1 whitespace-pre-wrap break-words ${success.failed > 0 ? "text-amber-700 dark:text-amber-300" : "text-green-700 dark:text-green-300"}`}>
-                {success.message}
-              </p>
-              <div className={`mt-2 space-y-1 text-xs ${success.failed > 0 ? "text-amber-600 dark:text-amber-400" : "text-green-600 dark:text-green-400"}`}>
-                <p>Recipients: {success.recipientCount}</p>
-                <p>Sent: {success.sent}</p>
-                {success.failed > 0 && (
-                  <p className="font-medium text-red-600 dark:text-red-400">
-                    Failed: {success.failed} {success.recipientCount > 0 ? `(${Math.round((success.failed / success.recipientCount) * 100)}%)` : ""}
-                  </p>
-                )}
-              </div>
-            </div>
-          )}
-          {error && (
-            <div className="rounded-lg bg-red-50 p-3 text-sm dark:bg-red-900/20">
-              <p className="font-medium text-red-800 dark:text-red-200">✗ Failed to send message</p>
-              <p className="mt-1 whitespace-pre-wrap break-words text-red-700 dark:text-red-300">{error}</p>
-            </div>
-          )}
-        </div>
+          </section>
 
-        {/* Live preview (editable); edits are used for send and do not change the template */}
-        <div className="w-full rounded-xl border border-stone-200 bg-white p-6 dark:border-stone-700 dark:bg-stone-800 lg:max-w-md lg:min-w-[320px]">
-          <h2 className="mb-2 text-lg font-medium text-stone-900 dark:text-white">Message preview</h2>
-          <p className="mb-3 text-xs text-stone-500 dark:text-stone-400">
-            Event, team, and your name are filled from your selection. Tags like {"{{Name}}"} and {"{{TeamsList}}"} are replaced with each recipient’s name and teams when you send. Edits here are used for this send only and do not change the template.
-          </p>
-          {selectedTemplate ? (
-            <textarea
-              value={previewBody}
-              onChange={(e) => {
-                setPreviewBody(e.target.value);
-                setPreviewDirty(true);
-              }}
-              placeholder="Select a template to see preview…"
-              rows={12}
-              className="w-full rounded border border-stone-300 px-3 py-2 text-sm leading-relaxed text-stone-800 dark:border-stone-600 dark:bg-stone-700 dark:text-white dark:placeholder-stone-400"
-            />
-          ) : (
-            <p className="rounded border border-dashed border-stone-300 py-8 text-center text-sm text-stone-500 dark:border-stone-600 dark:text-stone-400">
-              Select a template to see a live preview.
-            </p>
-          )}
-        </div>
+          <section className={stepClass}>
+            <StepTitle n={2}>What it says</StepTitle>
+            <div className="space-y-4">
+              <Field label="Template">
+                <Select
+                  value={templateId}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setTemplateId(v);
+                    setSuccess(null);
+                    setError(null);
+                    saveLastUsed({ templateId: v });
+                  }}
+                >
+                  <option value="">Choose a template</option>
+                  {templatesSorted.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              {selectedTemplate ? (
+                <Field
+                  label="Message"
+                  hint="{{Name}} and {{TeamsList}} become each person's name and teams. Changes here only apply to this send."
+                >
+                  <textarea
+                    value={previewBody}
+                    onChange={(e) => {
+                      setPreviewBody(e.target.value);
+                      setPreviewDirty(true);
+                    }}
+                    rows={10}
+                    className="w-full rounded-lg border border-line bg-surface px-3 py-2 text-[15px] leading-relaxed text-foreground"
+                  />
+                </Field>
+              ) : (
+                <p className="rounded-lg border border-dashed border-line py-6 text-center text-[15px] text-muted">
+                  Choose a template to see the message.
+                </p>
+              )}
+            </div>
+          </section>
+
+          <section className={stepClass}>
+            <StepTitle n={3}>How to send</StepTitle>
+            <div className="space-y-4">
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Send by">
+                {(["email", "sms", "push"] as const).map((ch) => {
+                  const on = channels.includes(ch);
+                  return (
+                    <button
+                      key={ch}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => toggleChannel(ch)}
+                      className={`inline-flex min-h-[44px] items-center gap-2 rounded-full border px-4 text-[15px] ${
+                        on ? "border-foreground bg-stone-100 font-medium text-foreground dark:bg-stone-800" : "border-line text-muted hover:text-foreground"
+                      }`}
+                    >
+                      {on && (
+                        <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.4" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+                      )}
+                      {channelLabel[ch]}
+                    </button>
+                  );
+                })}
+              </div>
+              {channels.includes("email") && (
+                <Field label="Email subject" hint="Leave blank to use the template name.">
+                  <TextInput type="text" value={emailSubject} onChange={(e) => setEmailSubject(e.target.value)} />
+                </Field>
+              )}
+
+              {!showScheduleForm ? (
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <Button variant="primary" onClick={send} disabled={sendBlocked} className="sm:flex-1">
+                    {sending ? "Sending…" : peopleCount > 0 ? `Send to ${peopleCount} ${peopleCount === 1 ? "person" : "people"}` : "Send"}
+                  </Button>
+                  <Button
+                    onClick={() => {
+                      setShowScheduleForm(true);
+                      setScheduleDateTime(toLocalDatetimeLocalString(new Date(Date.now() + 60 * 60 * 1000)));
+                    }}
+                    disabled={sendBlocked}
+                  >
+                    Send later
+                  </Button>
+                </div>
+              ) : (
+                <div className="space-y-4 rounded-lg border border-line p-4">
+                  <Field label="First send">
+                    <TextInput
+                      type="datetime-local"
+                      value={scheduleDateTime}
+                      onChange={(e) => setScheduleDateTime(e.target.value)}
+                      min={toLocalDatetimeLocalString(new Date())}
+                    />
+                  </Field>
+                  <div role="radiogroup" aria-label="Repeat" className="grid grid-cols-3 overflow-hidden rounded-lg border border-line">
+                    {(["none", "daily", "weekly"] as const).map((opt, i) => (
+                      <button
+                        key={opt}
+                        type="button"
+                        role="radio"
+                        aria-checked={scheduleRecurrence === opt}
+                        onClick={() => setScheduleRecurrence(opt)}
+                        className={`min-h-[44px] px-2 text-[15px] ${i > 0 ? "border-l border-line" : ""} ${
+                          scheduleRecurrence === opt ? "bg-stone-100 font-medium text-foreground dark:bg-stone-800" : "text-muted hover:text-foreground"
+                        }`}
+                      >
+                        {opt === "none" ? "Once" : opt === "daily" ? "Every day" : "Every week"}
+                      </button>
+                    ))}
+                  </div>
+                  {scheduleRecurrence !== "none" && (
+                    <div className="grid grid-cols-2 gap-3">
+                      {scheduleRecurrence === "weekly" && (
+                        <Field label="Day">
+                          <Select value={scheduleRecurrenceDayOfWeek} onChange={(e) => setScheduleRecurrenceDayOfWeek(Number(e.target.value))}>
+                            {["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map((day, i) => (
+                              <option key={day} value={i}>
+                                {day}
+                              </option>
+                            ))}
+                          </Select>
+                        </Field>
+                      )}
+                      <Field label="Time">
+                        <TextInput type="time" value={scheduleRecurrenceTime} onChange={(e) => setScheduleRecurrenceTime(e.target.value)} />
+                      </Field>
+                      <Field label="Stop after" hint="Optional" className="col-span-2 sm:col-span-1">
+                        <TextInput type="date" value={scheduleRecurrenceEndDate} onChange={(e) => setScheduleRecurrenceEndDate(e.target.value)} />
+                      </Field>
+                    </div>
+                  )}
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <Button variant="primary" onClick={scheduleSend} disabled={scheduling || !scheduleDateTime} className="sm:flex-1">
+                      {scheduling ? "Scheduling…" : "Schedule message"}
+                    </Button>
+                    <Button
+                      onClick={() => {
+                        setShowScheduleForm(false);
+                        setScheduleDateTime("");
+                        setScheduleRecurrence("none");
+                        setScheduleRecurrenceTime("09:00");
+                        setScheduleRecurrenceDayOfWeek(1);
+                        setScheduleRecurrenceEndDate("");
+                      }}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {success && (
+                <div className={`rounded-lg p-4 text-[15px] ${success.failed > 0 ? "bg-absent-bg text-absent" : "bg-present-bg text-present"}`}>
+                  <p className="font-semibold">
+                    {success.failed > 0
+                      ? `Sent to ${success.sent} of ${success.recipientCount}. ${success.failed} didn't go through.`
+                      : `Sent to ${success.sent} ${success.sent === 1 ? "person" : "people"}`}
+                  </p>
+                  {success.message && <p className="mt-1 whitespace-pre-wrap break-words text-[13px]">{success.message}</p>}
+                </div>
+              )}
+              {error && (
+                <div className="rounded-lg bg-absent-bg p-4 text-[15px] text-absent">
+                  <p className="font-semibold">Message not sent</p>
+                  <p className="mt-1 whitespace-pre-wrap break-words text-[13px]">{error}</p>
+                </div>
+              )}
+            </div>
+          </section>
         </div>
       )}
-      
+
       {/* Scheduled Messages Section */}
       {!loading && (
         <div className="mt-8 rounded-xl border border-stone-200 bg-white p-6 dark:border-stone-700 dark:bg-stone-800">
@@ -889,7 +836,7 @@ export default function MessagesPage() {
               }}
               className="flex items-center gap-2 text-left"
             >
-              <h2 className="text-xl font-semibold text-stone-900 dark:text-white">Scheduled Messages</h2>
+              <h2 className="text-xl font-semibold text-stone-900 dark:text-white">Scheduled messages</h2>
               {scheduledSummaries.length > 0 && (
                 <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-900/30 dark:text-amber-300">
                 {scheduledSummaries.length}
@@ -991,7 +938,7 @@ export default function MessagesPage() {
                             {msg.audienceType === "entire_team"
                               ? "Entire Team"
                               : msg.audienceType === "sub_team"
-                              ? "Sub-team"
+                              ? "One team"
                               : "Individual"}
                           </p>
                           {(msg.recurrence === "daily" || msg.recurrence === "weekly") && (

@@ -39,6 +39,8 @@ export async function GET(req: NextRequest) {
       };
     });
     if (eventId) records = records.filter((r) => r.eventId === eventId);
+    // adhoc=1: only records that aren't tied to an event.
+    else if (searchParams.get("adhoc") === "1") records = records.filter((r) => !r.eventId);
 
     if (myRole === "admin") {
       const teamsSnap = await db.collection("teams").get();
@@ -121,6 +123,7 @@ export async function GET(req: NextRequest) {
       const rec = records[0];
       const record = rec
         ? {
+            date: rec.date,
             presentIds: rec.presentIds,
             absentIds: rec.absentIds,
             startTime: rec.startTime,

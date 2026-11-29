@@ -1,28 +1,71 @@
 @import "tailwindcss";
 
+/* Design tokens: see docs/UI-GUIDELINES.md */
 :root {
-  --background: #fafaf9;
-  --foreground: #1c1917;
-  --accent: #b45309;
-  --accent-foreground: #fff7ed;
+  --background: #fafaf9; /* stone-50 */
+  --foreground: #1c1917; /* stone-900 */
+  --surface: #ffffff;
+  --line: #e7e5e4; /* stone-200 */
+  --muted: #57534e; /* stone-600 */
+  --primary: #d97706; /* amber-600 */
+  --primary-hover: #b45309; /* amber-700 */
+  --on-primary: #ffffff;
+  --present: #15803d; /* green-700 */
+  --present-bg: #f0fdf4;
+  --absent: #b91c1c; /* red-700 */
+  --absent-bg: #fef2f2;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #0c0a09; /* stone-950 */
+    --foreground: #fafaf9;
+    --surface: #1c1917; /* stone-900 */
+    --line: #44403c; /* stone-700 */
+    --muted: #a8a29e; /* stone-400 */
+    --primary: #f59e0b; /* amber-500 */
+    --primary-hover: #fbbf24;
+    --on-primary: #1c1917;
+    --present: #4ade80;
+    --present-bg: rgb(34 197 94 / 0.12);
+    --absent: #f87171;
+    --absent-bg: rgb(239 68 68 / 0.12);
+  }
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-surface: var(--surface);
+  --color-line: var(--line);
+  --color-muted: var(--muted);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-on-primary: var(--on-primary);
+  --color-present: var(--present);
+  --color-present-bg: var(--present-bg);
+  --color-absent: var(--absent);
+  --color-absent-bg: var(--absent-bg);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0c0a09;
-    --foreground: #fafaf9;
-  }
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans), system-ui, sans-serif;
+}
+
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }

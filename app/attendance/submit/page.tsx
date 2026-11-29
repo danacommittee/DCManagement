@@ -71,7 +71,7 @@ function AttendanceSubmitContent() {
   if (loading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-stone-100 dark:bg-stone-900">
-        <p className="text-stone-600">Loading...</p>
+        <p className="text-stone-600">Loading…</p>
       </div>
     );
   }
@@ -88,7 +88,7 @@ function AttendanceSubmitContent() {
     return (
       <div className="flex min-h-screen items-center justify-center bg-stone-100 p-4 dark:bg-stone-900">
         <div className="rounded-xl border border-stone-200 bg-white p-8 text-center dark:border-stone-700 dark:bg-stone-800">
-          <p className="text-lg font-medium text-green-600 dark:text-green-400">Attendance submitted successfully.</p>
+          <p className="text-lg font-medium text-green-600 dark:text-green-400">Attendance saved. You can close this page.</p>
         </div>
       </div>
     );
@@ -141,7 +141,7 @@ function AttendanceSubmitContent() {
 
 export default function AttendanceSubmitPage() {
   return (
-    <Suspense fallback={<div className="flex min-h-screen items-center justify-center bg-stone-100 dark:bg-stone-900"><p className="text-stone-600">Loading...</p></div>}>
+    <Suspense fallback={<div className="flex min-h-screen items-center justify-center bg-stone-100 dark:bg-stone-900"><p className="text-stone-600">Loading…</p></div>}>
       <AttendanceSubmitContent />
     </Suspense>
   );

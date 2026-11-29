@@ -6,7 +6,9 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { auth } from "@/lib/firebase";
 import { getAuthHeaders } from "@/lib/api";
+import { formatPhone } from "@/lib/phone";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { Button, EmptyState, Field, PageHeader, Select, SkeletonRows, TextInput } from "@/components/ui";
 import type { Member } from "@/types";
 import type { Role } from "@/types";
 import type { Team } from "@/types";
@@ -42,6 +44,8 @@ export default function MembersPage() {
   const [teams, setTeams] = useState<Team[]>([]);
   const [bulkTeamId, setBulkTeamId] = useState("");
   const [bulkAction, setBulkAction] = useState<"add" | "remove" | null>(null);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [uploadNote, setUploadNote] = useState<string | null>(null);
 
   const canManage = profile?.role === "super_admin";
 
@@ -202,6 +206,11 @@ export default function MembersPage() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Upload failed");
+      setUploadNote(
+        typeof data.created === "number"
+          ? `Imported ${data.count} rows: ${data.created} added, ${data.updated} updated.`
+          : `Imported ${data.count ?? ""} rows.`
+      );
       await fetchMembers();
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : "Upload failed");
@@ -256,6 +265,8 @@ export default function MembersPage() {
 
   const startEdit = (m: Member) => {
     setEditingId(m.id);
+    setEditError(null);
+    window.scrollTo({ top: 0, behavior: "smooth" });
     setEditForm({
       title: m.title != null ? m.title : "",
       firstName: m.firstName != null ? m.firstName : "",
@@ -277,9 +288,11 @@ export default function MembersPage() {
         body: JSON.stringify(editForm),
       });
       if (!res.ok) {
-        console.error("Failed to update member", await res.text());
+        const err = await res.json().catch(() => ({}));
+        setEditError(err.error || "Changes weren't saved. Try again.");
         return;
       }
+      setEditError(null);
 
       // If the current user changed their own role, sign them out so permissions refresh
       if (profile && editingId === profile.id && editForm.role && editForm.role !== profile.role) {
@@ -297,11 +310,16 @@ export default function MembersPage() {
   };
 
   const deleteOne = async (id: string) => {
-    if (!canManage || !confirm("Delete this member?")) return;
+    const who = members.find((x) => x.id === id);
+    if (!canManage || !confirm(`Delete ${who ? getDisplayName(who) : "this member"}? This can't be undone.`)) return;
     setDeleting(id);
     try {
       const headers = await getAuthHeaders();
       await fetch(`/api/members/${id}`, { method: "DELETE", headers });
+      if (editingId === id) {
+        setEditingId(null);
+        setEditForm({});
+      }
       await fetchMembers();
       setSelectedIds((s) => {
         const next = new Set(s);
@@ -316,7 +334,7 @@ export default function MembersPage() {
   };
 
   const deleteSelected = async () => {
-    if (!canManage || selectedIds.size === 0 || !confirm(`Delete ${selectedIds.size} selected member(s)?`)) return;
+    if (!canManage || selectedIds.size === 0 || !confirm(`Delete ${selectedIds.size} ${selectedIds.size === 1 ? "member" : "members"}? This can't be undone.`)) return;
     try {
       const headers = await getAuthHeaders();
       await fetch("/api/members", {
@@ -378,368 +396,268 @@ export default function MembersPage() {
   };
 
   if (profile?.role === "member") {
-    return (
-      <div>
-        <h1 className="mb-4 text-2xl font-semibold text-stone-900 dark:text-white">Members</h1>
-        <p className="text-stone-500">You do not have access to this page.</p>
-      </div>
-    );
+    return <EmptyState title="Members is for super admins" body="Ask a super admin if you need someone's details." />;
   }
+
+  const roleName: Record<string, string> = { member: "Member", admin: "Team lead", super_admin: "Super admin" };
+  const editing = editingId ? members.find((m) => m.id === editingId) ?? null : null;
+  const allShownSelected = filteredMembers.length > 0 && filteredMembers.every((m) => selectedIds.has(m.id));
+
+  const memberFields = (
+    form: Partial<Member>,
+    set: (f: (prev: Partial<Member>) => Partial<Member>) => void
+  ) => (
+    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <Field label="Title">
+        <Select value={form.title ?? ""} onChange={(e) => set((f) => ({ ...f, title: e.target.value }))}>
+          {TITLES.map((t) => (
+            <option key={t || "blank"} value={t}>
+              {t || "None"}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      <Field label="ITS number">
+        <TextInput inputMode="numeric" value={form.itsNumber ?? ""} onChange={(e) => set((f) => ({ ...f, itsNumber: e.target.value }))} />
+      </Field>
+      <Field label="First name">
+        <TextInput value={form.firstName ?? ""} onChange={(e) => set((f) => ({ ...f, firstName: e.target.value }))} />
+      </Field>
+      <Field label="Last name">
+        <TextInput value={form.lastName ?? ""} onChange={(e) => set((f) => ({ ...f, lastName: e.target.value }))} />
+      </Field>
+      <Field label="Phone">
+        <TextInput type="tel" value={form.phone ?? ""} placeholder="(832) 309-5252" onChange={(e) => set((f) => ({ ...f, phone: e.target.value }))} />
+      </Field>
+      <Field label="Email">
+        <TextInput type="email" value={form.email ?? ""} placeholder="name@gmail.com" onChange={(e) => set((f) => ({ ...f, email: e.target.value }))} />
+      </Field>
+      <Field label="Role" className="col-span-2 lg:col-span-1">
+        <Select value={form.role ?? "member"} onChange={(e) => set((f) => ({ ...f, role: e.target.value as Role }))}>
+          <option value="member">Member</option>
+          <option value="admin">Team lead</option>
+          <option value="super_admin">Super admin</option>
+        </Select>
+      </Field>
+    </div>
+  );
 
   return (
     <div>
-      <h1 className="mb-6 text-2xl font-semibold text-stone-900 dark:text-white">Members</h1>
-
-      {canManage && (
-        <div className="mb-6 flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            onClick={() => setShowAddForm(!showAddForm)}
-            className="rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700"
-          >
-            {showAddForm ? "Cancel" : "Add member"}
-          </button>
-          <button
-            type="button"
-            onClick={exportCsv}
-            className="rounded-lg border border-stone-300 px-4 py-2 text-sm font-medium text-stone-700 hover:bg-stone-50 dark:border-stone-600 dark:text-stone-300 dark:hover:bg-stone-800"
-          >
-            Export CSV
-          </button>
-          {selectedIds.size > 0 && (
+      <PageHeader
+        title="Members"
+        description={loading ? undefined : `${members.length} people`}
+        actions={
+          canManage && (
             <>
-              <select
-                value={bulkTeamId}
-                onChange={(e) => setBulkTeamId(e.target.value)}
-                className="rounded-lg border border-stone-300 px-3 py-2 text-sm dark:border-stone-600 dark:bg-stone-800 dark:text-white"
-              >
-                <option value="">Select team</option>
-                {teams.map((t) => (
-                  <option key={t.id} value={t.id}>{t.name}</option>
-                ))}
-              </select>
-              <button
-                type="button"
-                onClick={bulkAddToTeam}
-                disabled={!bulkTeamId || bulkAction !== null}
-                className="rounded-lg border border-amber-500 px-4 py-2 text-sm font-medium text-amber-700 hover:bg-amber-50 disabled:opacity-50 dark:text-amber-400 dark:hover:bg-amber-900/20"
-              >
-                {bulkAction === "add" ? "Adding…" : "Add to team"}
-              </button>
-              <button
-                type="button"
-                onClick={bulkRemoveFromTeam}
-                disabled={!bulkTeamId || bulkAction !== null}
-                className="rounded-lg border border-stone-400 px-4 py-2 text-sm font-medium text-stone-700 hover:bg-stone-100 disabled:opacity-50 dark:border-stone-500 dark:text-stone-300 dark:hover:bg-stone-700"
-              >
-                {bulkAction === "remove" ? "Removing…" : "Remove from team"}
-              </button>
-              <button
-                type="button"
-                onClick={deleteSelected}
-                className="rounded-lg border border-red-300 bg-red-50 px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-100 dark:border-red-700 dark:bg-red-900/20 dark:text-red-400 dark:hover:bg-red-900/40"
-              >
-                Delete selected ({selectedIds.size})
-              </button>
+              <details className="relative">
+                <summary className="inline-flex min-h-[44px] cursor-pointer list-none items-center rounded-lg border border-line bg-surface px-4 text-sm font-medium text-foreground hover:bg-stone-100 dark:hover:bg-stone-800 [&::-webkit-details-marker]:hidden">
+                  More
+                </summary>
+                <div className="absolute right-0 z-20 mt-2 w-60 rounded-xl border border-line bg-surface p-1 shadow-lg">
+                  <button type="button" onClick={exportCsv} className="block w-full rounded-lg px-3 py-2.5 text-left text-[15px] text-foreground hover:bg-stone-100 dark:hover:bg-stone-800">
+                    Download as CSV
+                  </button>
+                  <label className="block w-full cursor-pointer rounded-lg px-3 py-2.5 text-left text-[15px] text-foreground hover:bg-stone-100 dark:hover:bg-stone-800">
+                    {uploading ? "Importing…" : "Import from CSV"}
+                    <span className="block text-[13px] text-muted">Columns: Title, First name, Last name, ITS number, Phone, Email, Role</span>
+                    <input type="file" accept=".csv" onChange={onFileChange} disabled={uploading} className="sr-only" />
+                  </label>
+                  <div className="my-1 border-t border-line" />
+                  <button type="button" onClick={deleteAll} className="block w-full rounded-lg px-3 py-2.5 text-left text-[15px] text-absent hover:bg-absent-bg">
+                    Delete all members
+                  </button>
+                </div>
+              </details>
+              <Button variant={showAddForm ? "secondary" : "primary"} onClick={() => setShowAddForm(!showAddForm)}>
+                {showAddForm ? "Cancel" : "Add member"}
+              </Button>
             </>
-          )}
-          <button
-            type="button"
-            onClick={deleteAll}
-            className="rounded-lg border border-red-400 px-4 py-2 text-sm font-medium text-red-600 hover:bg-red-50 dark:border-red-400 dark:hover:bg-red-900/20"
-          >
-            Delete all members
-          </button>
-        </div>
-      )}
+          )
+        }
+      />
+
+      {uploadError && <p className="mb-4 rounded-lg bg-absent-bg px-4 py-3 text-[15px] text-absent">{uploadError}</p>}
+      {uploadNote && <p className="mb-4 rounded-lg bg-present-bg px-4 py-3 text-[15px] text-present">{uploadNote}</p>}
 
       {canManage && showAddForm && (
-        <div className="mb-6 rounded-xl border border-stone-200 bg-white p-4 dark:border-stone-700 dark:bg-stone-800">
-          <h2 className="mb-3 font-medium text-stone-900 dark:text-white">Add member</h2>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-stone-500 dark:text-stone-400">Title</label>
-              <select
-                value={addForm.title}
-                onChange={(e) => setAddForm((f) => ({ ...f, title: e.target.value }))}
-                className="w-full rounded border border-stone-300 px-2 py-1.5 text-sm dark:border-stone-600 dark:bg-stone-700 dark:text-white"
-              >
-                {TITLES.map((t) => (
-                  <option key={t || "blank"} value={t}>{t || "—"}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-stone-500 dark:text-stone-400">First name *</label>
-              <input
-                type="text"
-                value={addForm.firstName}
-                onChange={(e) => setAddForm((f) => ({ ...f, firstName: e.target.value }))}
-                className="w-full rounded border border-stone-300 px-2 py-1.5 text-sm dark:border-stone-600 dark:bg-stone-700 dark:text-white"
-                required
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-stone-500 dark:text-stone-400">Last name *</label>
-              <input
-                type="text"
-                value={addForm.lastName}
-                onChange={(e) => setAddForm((f) => ({ ...f, lastName: e.target.value }))}
-                className="w-full rounded border border-stone-300 px-2 py-1.5 text-sm dark:border-stone-600 dark:bg-stone-700 dark:text-white"
-                required
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-stone-500 dark:text-stone-400">ITS Number</label>
-              <input
-                type="text"
-                value={addForm.itsNumber}
-                onChange={(e) => setAddForm((f) => ({ ...f, itsNumber: e.target.value }))}
-                className="w-full rounded border border-stone-300 px-2 py-1.5 text-sm dark:border-stone-600 dark:bg-stone-700 dark:text-white"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-stone-500 dark:text-stone-400">Phone *</label>
-              <input
-                type="text"
-                value={addForm.phone}
-                onChange={(e) => setAddForm((f) => ({ ...f, phone: e.target.value }))}
-                placeholder="e.g. 1 (832) 309-5252"
-                className="w-full rounded border border-stone-300 px-2 py-1.5 text-sm dark:border-stone-600 dark:bg-stone-700 dark:text-white"
-                required
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-stone-500 dark:text-stone-400">Email *</label>
-              <input
-                type="email"
-                value={addForm.email}
-                onChange={(e) => setAddForm((f) => ({ ...f, email: e.target.value }))}
-                className="w-full rounded border border-stone-300 px-2 py-1.5 text-sm dark:border-stone-600 dark:bg-stone-700 dark:text-white"
-                required
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-stone-500 dark:text-stone-400">Role</label>
-              <select
-                value={addForm.role}
-                onChange={(e) => setAddForm((f) => ({ ...f, role: e.target.value as Role }))}
-                className="w-full rounded border border-stone-300 px-2 py-1.5 text-sm dark:border-stone-600 dark:bg-stone-700 dark:text-white"
-              >
-                <option value="member">member</option>
-                <option value="admin">admin</option>
-                <option value="super_admin">super_admin</option>
-              </select>
-            </div>
+        <section className="mb-6 rounded-xl border border-line bg-surface p-4 md:p-6">
+          <h2 className="mb-4 text-[17px] font-semibold text-foreground">New member</h2>
+          {memberFields(addForm, (f) => setAddForm((prev) => ({ ...prev, ...f(prev) }) as typeof prev))}
+          {addError && <p className="mt-3 text-[13px] text-absent">{addError}</p>}
+          <div className="mt-4 flex gap-2">
+            <Button variant="primary" onClick={submitAdd} disabled={adding}>
+              {adding ? "Adding…" : "Add member"}
+            </Button>
           </div>
-          {addError && <p className="mt-2 text-sm text-red-600 dark:text-red-400">{addError}</p>}
-          <button
-            type="button"
-            onClick={submitAdd}
-            disabled={adding}
-            className="mt-3 rounded bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700 disabled:opacity-50"
-          >
-            {adding ? "Adding..." : "Add member"}
-          </button>
-        </div>
+        </section>
       )}
 
-      {canManage && (
-        <div className="mb-4">
-          <label className="mb-2 block text-sm font-medium text-stone-700 dark:text-stone-300">
-            Upload CSV: Title, First name, Last name, ITS Number, Phone number, Email, Role
-          </label>
-          <input
-            type="file"
-            accept=".csv"
-            onChange={onFileChange}
-            disabled={uploading}
-            className="block w-full max-w-xs text-sm text-stone-600 file:mr-4 file:rounded file:border-0 file:bg-stone-200 file:px-4 file:py-2 file:text-sm file:font-medium file:text-stone-800 dark:file:bg-stone-600 dark:file:text-white"
-          />
-          {uploadError && <p className="mt-2 text-sm text-red-600">{uploadError}</p>}
-          {uploading && <p className="mt-2 text-sm text-stone-500">Uploading...</p>}
+      {canManage && editing && (
+        <section className="mb-6 rounded-xl border border-primary bg-surface p-4 md:p-6">
+          <h2 className="mb-4 text-[17px] font-semibold text-foreground">Edit {getDisplayName(editing)}</h2>
+          {memberFields(editForm, (f) => setEditForm((prev) => f(prev)))}
+          {editError && <p className="mt-3 text-[13px] text-absent">{editError}</p>}
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Button variant="primary" onClick={saveEdit}>
+              Save changes
+            </Button>
+            <Button onClick={() => { setEditingId(null); setEditForm({}); }}>Cancel</Button>
+            <Button variant="danger" className="ml-auto" onClick={() => deleteOne(editing.id)} disabled={deleting === editing.id}>
+              {deleting === editing.id ? "Deleting…" : "Delete member"}
+            </Button>
+          </div>
+        </section>
+      )}
+
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <TextInput
+          type="search"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Search members"
+          aria-label="Search by name, email, phone, or ITS number"
+          className="max-w-md flex-1 basis-48"
+        />
+        <Select value={sortBy} onChange={(e) => setSortBy(e.target.value as typeof sortBy)} aria-label="Sort" className="w-auto!">
+          <option value="name-asc">Name A to Z</option>
+          <option value="name-desc">Name Z to A</option>
+          <option value="role">Role</option>
+        </Select>
+        {searchQuery.trim() && (
+          <p className="w-full text-[13px] text-muted">
+            {filteredMembers.length} of {members.length} match
+          </p>
+        )}
+      </div>
+
+      {canManage && selectedIds.size > 0 && (
+        <div className="sticky top-2 z-10 mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-surface p-3 shadow-sm">
+          <span className="text-[15px] font-medium text-foreground">{selectedIds.size} selected</span>
+          <Select value={bulkTeamId} onChange={(e) => setBulkTeamId(e.target.value)} className="w-auto!" aria-label="Team">
+            <option value="">Choose a team</option>
+            {teams.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </Select>
+          <Button onClick={bulkAddToTeam} disabled={!bulkTeamId || bulkAction !== null}>
+            {bulkAction === "add" ? "Adding…" : "Add to team"}
+          </Button>
+          <Button onClick={bulkRemoveFromTeam} disabled={!bulkTeamId || bulkAction !== null}>
+            {bulkAction === "remove" ? "Removing…" : "Remove from team"}
+          </Button>
+          <Button variant="danger" onClick={deleteSelected}>
+            Delete {selectedIds.size}
+          </Button>
+          <Button variant="ghost" onClick={() => setSelectedIds(new Set())} className="ml-auto">
+            Clear
+          </Button>
         </div>
       )}
 
       {loading ? (
-        <p className="text-stone-500">Loading...</p>
+        <SkeletonRows rows={8} />
+      ) : members.length === 0 ? (
+        <EmptyState
+          title="No members yet"
+          body={canManage ? "Add people one at a time, or import a CSV from the More menu." : undefined}
+        />
+      ) : sortedMembers.length === 0 ? (
+        <EmptyState title={`No one matches "${searchQuery.trim()}"`} body="Try a first name, phone number, or ITS number." />
       ) : (
-        <div className="space-y-4">
-          <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search by name, email, phone, ITS number, role..."
-                className="w-full max-w-md rounded-lg border border-stone-300 px-4 py-2.5 text-sm placeholder:text-stone-400 focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500 dark:border-stone-600 dark:bg-stone-700 dark:text-white dark:placeholder:text-stone-500"
-              />
-              {searchQuery.trim() && (
-                <p className="mt-1.5 text-sm text-stone-500 dark:text-stone-400">
-                  Showing {filteredMembers.length} of {members.length} members
-                </p>
-              )}
-            </div>
-            <div className="flex items-center gap-2 text-sm">
-              <span className="text-stone-500 dark:text-stone-400">Sort by</span>
-              <select
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-                className="rounded border border-stone-300 px-2 py-1 text-xs dark:border-stone-600 dark:bg-stone-800 dark:text-white"
-              >
-                <option value="name-asc">Name (A–Z)</option>
-                <option value="name-desc">Name (Z–A)</option>
-                <option value="role">Role</option>
-              </select>
-            </div>
-          </div>
-          <div className="overflow-x-auto rounded-xl border border-stone-200 bg-white dark:border-stone-700 dark:bg-stone-800">
-            <table className="min-w-full divide-y divide-stone-200 dark:divide-stone-600">
-            <thead className="bg-stone-50 dark:bg-stone-700/50">
-              <tr>
+        <>
+          {/* Phones: one row per person */}
+          <ul className="overflow-hidden rounded-xl border border-line bg-surface md:hidden">
+            {sortedMembers.map((m) => (
+              <li key={m.id} className="flex items-start gap-3 border-b border-line px-4 py-3 last:border-b-0">
                 {canManage && (
-                  <th className="whitespace-nowrap px-3 py-3 text-left">
-                    <input
-                      type="checkbox"
-                      checked={filteredMembers.length > 0 && filteredMembers.every((m) => selectedIds.has(m.id))}
-                      onChange={toggleSelectAll}
-                      className="rounded border-stone-300"
-                    />
-                  </th>
+                  <input
+                    type="checkbox"
+                    checked={selectedIds.has(m.id)}
+                    onChange={() => toggleSelect(m.id)}
+                    aria-label={`Select ${getDisplayName(m)}`}
+                    className="mt-1.5 h-5 w-5 shrink-0 rounded border-line"
+                  />
                 )}
-                <th className="whitespace-nowrap px-4 py-3 text-left text-xs font-medium uppercase text-stone-500 dark:text-stone-400">Title</th>
-                <th className="whitespace-nowrap px-4 py-3 text-left text-xs font-medium uppercase text-stone-500 dark:text-stone-400">First name</th>
-                <th className="whitespace-nowrap px-4 py-3 text-left text-xs font-medium uppercase text-stone-500 dark:text-stone-400">Last name</th>
-                <th className="whitespace-nowrap px-4 py-3 text-left text-xs font-medium uppercase text-stone-500 dark:text-stone-400">ITS Number</th>
-                <th className="whitespace-nowrap px-4 py-3 text-left text-xs font-medium uppercase text-stone-500 dark:text-stone-400">Phone</th>
-                <th className="whitespace-nowrap px-4 py-3 text-left text-xs font-medium uppercase text-stone-500 dark:text-stone-400">Email</th>
-                <th className="whitespace-nowrap px-4 py-3 text-left text-xs font-medium uppercase text-stone-500 dark:text-stone-400">Role</th>
-                {canManage && <th className="whitespace-nowrap px-4 py-3 text-left text-xs font-medium uppercase text-stone-500 dark:text-stone-400">Actions</th>}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-stone-200 dark:divide-stone-600">
-              {sortedMembers.map((m) => (
-                <tr key={m.id} className="text-stone-700 dark:text-stone-300">
+                <div className="min-w-0 flex-1">
+                  <p className="text-[15px] font-medium text-foreground">{getDisplayName(m)}</p>
+                  <p className="text-[13px] text-muted">
+                    {roleName[m.role] ?? m.role}
+                    {m.itsNumber ? `, ITS ${m.itsNumber}` : ""}
+                  </p>
+                  {m.phone && (
+                    <a href={`tel:${m.phone}`} className="mt-1 inline-block text-[15px] text-foreground underline decoration-line underline-offset-4 tabular-nums">
+                      {formatPhone(m.phone)}
+                    </a>
+                  )}
+                </div>
+                {canManage && (
+                  <Button variant="ghost" onClick={() => startEdit(m)} className="px-3">
+                    Edit
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+
+          {/* Tablets and up: table */}
+          <div className="hidden overflow-x-auto rounded-xl border border-line bg-surface md:block">
+            <table className="min-w-full text-left text-[15px]">
+              <thead className="border-b border-line text-[13px] text-muted">
+                <tr>
                   {canManage && (
-                    <td className="whitespace-nowrap px-3 py-3">
-                      <input
-                        type="checkbox"
-                        checked={selectedIds.has(m.id)}
-                        onChange={() => toggleSelect(m.id)}
-                        className="rounded border-stone-300"
-                      />
-                    </td>
+                    <th className="w-10 px-4 py-3">
+                      <input type="checkbox" checked={allShownSelected} onChange={toggleSelectAll} aria-label="Select all shown" className="h-4 w-4 rounded border-line" />
+                    </th>
                   )}
-                  {editingId === m.id ? (
-                    <>
-                      <td className="whitespace-nowrap px-4 py-2">
-                        <select
-                          value={editForm.title != null ? editForm.title : ""}
-                          onChange={(e) => setEditForm((f) => ({ ...f, title: e.target.value }))}
-                          className="w-full rounded border border-stone-300 px-2 py-1 text-sm dark:border-stone-600 dark:bg-stone-700 dark:text-white"
-                        >
-                          {TITLES.map((t) => (
-                            <option key={t || "blank"} value={t}>{t || "—"}</option>
-                          ))}
-                        </select>
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-2">
-                        <input
-                          type="text"
-                          value={editForm.firstName != null ? editForm.firstName : ""}
-                          onChange={(e) => setEditForm((f) => ({ ...f, firstName: e.target.value }))}
-                          className="w-full rounded border border-stone-300 px-2 py-1 text-sm dark:border-stone-600 dark:bg-stone-700 dark:text-white"
-                        />
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-2">
-                        <input
-                          type="text"
-                          value={editForm.lastName != null ? editForm.lastName : ""}
-                          onChange={(e) => setEditForm((f) => ({ ...f, lastName: e.target.value }))}
-                          className="w-full rounded border border-stone-300 px-2 py-1 text-sm dark:border-stone-600 dark:bg-stone-700 dark:text-white"
-                        />
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-2">
-                        <input
-                          type="text"
-                          value={editForm.itsNumber != null ? editForm.itsNumber : ""}
-                          onChange={(e) => setEditForm((f) => ({ ...f, itsNumber: e.target.value }))}
-                          className="w-full rounded border border-stone-300 px-2 py-1 text-sm dark:border-stone-600 dark:bg-stone-700 dark:text-white"
-                        />
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-2">
-                        <input
-                          type="text"
-                          value={editForm.phone != null ? editForm.phone : ""}
-                          onChange={(e) => setEditForm((f) => ({ ...f, phone: e.target.value }))}
-                          className="w-full rounded border border-stone-300 px-2 py-1 text-sm dark:border-stone-600 dark:bg-stone-700 dark:text-white"
-                        />
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-2">
-                        <input
-                          type="email"
-                          value={editForm.email != null ? editForm.email : m.email}
-                          onChange={(e) => setEditForm((f) => ({ ...f, email: e.target.value }))}
-                          className="w-full rounded border border-stone-300 px-2 py-1 text-sm dark:border-stone-600 dark:bg-stone-700 dark:text-white"
-                        />
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-2">
-                        <select
-                          value={editForm.role != null ? editForm.role : "member"}
-                          onChange={(e) => setEditForm((f) => ({ ...f, role: e.target.value as Role }))}
-                          className="w-full rounded border border-stone-300 px-2 py-1 text-sm dark:border-stone-600 dark:bg-stone-700 dark:text-white"
-                        >
-                          <option value="member">member</option>
-                          <option value="admin">admin</option>
-                          <option value="super_admin">super_admin</option>
-                        </select>
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-2">
-                        <button type="button" onClick={saveEdit} className="mr-2 text-amber-600 hover:underline dark:text-amber-400">Save</button>
-                        <button type="button" onClick={() => { setEditingId(null); setEditForm({}); }} className="text-stone-500 hover:underline">Cancel</button>
-                      </td>
-                    </>
-                  ) : (
-                    <>
-                      <td className="whitespace-nowrap px-4 py-3 text-sm">{m.title != null ? m.title : ""}</td>
-                      <td className="whitespace-nowrap px-4 py-3 text-sm">{m.firstName != null ? m.firstName : ""}</td>
-                      <td className="whitespace-nowrap px-4 py-3 text-sm">{m.lastName != null ? m.lastName : ""}</td>
-                      <td className="whitespace-nowrap px-4 py-3 text-sm">{m.itsNumber != null ? m.itsNumber : ""}</td>
-                      <td className="whitespace-nowrap px-4 py-3 text-sm">{m.phone != null ? m.phone : ""}</td>
-                      <td className="whitespace-nowrap px-4 py-3 text-sm">{m.email}</td>
-                      <td className="whitespace-nowrap px-4 py-3 text-sm">{m.role}</td>
-                      {canManage && (
-                        <td className="whitespace-nowrap px-4 py-3 text-sm">
-                          <button type="button" onClick={() => startEdit(m)} className="mr-2 text-amber-600 hover:underline dark:text-amber-400">Edit</button>
-                          <button
-                            type="button"
-                            onClick={() => deleteOne(m.id)}
-                            disabled={deleting === m.id}
-                            className="text-red-600 hover:underline disabled:opacity-50 dark:text-red-400"
-                          >
-                            {deleting === m.id ? "..." : "Delete"}
-                          </button>
-                        </td>
-                      )}
-                    </>
-                  )}
+                  <th className="px-4 py-3 font-medium">Name</th>
+                  <th className="px-4 py-3 font-medium">Phone</th>
+                  <th className="hidden px-4 py-3 font-medium lg:table-cell">Email</th>
+                  <th className="hidden px-4 py-3 font-medium 2xl:table-cell">ITS number</th>
+                  <th className="px-4 py-3 font-medium">Role</th>
+                  {canManage && <th className="px-4 py-3"><span className="sr-only">Actions</span></th>}
                 </tr>
-              ))}
-            </tbody>
+              </thead>
+              <tbody>
+                {sortedMembers.map((m) => (
+                  <tr key={m.id} className={`border-b border-line last:border-b-0 ${editingId === m.id ? "bg-amber-50 dark:bg-amber-500/10" : ""}`}>
+                    {canManage && (
+                      <td className="px-4 py-3">
+                        <input type="checkbox" checked={selectedIds.has(m.id)} onChange={() => toggleSelect(m.id)} aria-label={`Select ${getDisplayName(m)}`} className="h-4 w-4 rounded border-line" />
+                      </td>
+                    )}
+                    <td className="whitespace-nowrap px-4 py-3 text-foreground">{getDisplayName(m)}</td>
+                    <td className="whitespace-nowrap px-4 py-3 tabular-nums text-muted">{formatPhone(m.phone)}</td>
+                    <td className="hidden max-w-[16rem] truncate px-4 py-3 text-muted lg:table-cell">{m.email}</td>
+                    <td className="hidden whitespace-nowrap px-4 py-3 tabular-nums text-muted 2xl:table-cell">{m.itsNumber}</td>
+                    <td className="whitespace-nowrap px-4 py-3 text-muted">{roleName[m.role] ?? m.role}</td>
+                    {canManage && (
+                      <td className="px-4 py-2 text-right">
+                        <Button variant="ghost" onClick={() => startEdit(m)} className="px-3">
+                          Edit
+                        </Button>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
             </table>
           </div>
-        </div>
+        </>
       )}
 
       <ConfirmDialog
         open={showDeleteAllConfirm}
-        title="Delete All Members"
-        message="Are you sure you want to delete ALL members? This action cannot be undone and will remove all member data from the system."
-        confirmLabel="Delete All"
-        cancelLabel="Cancel"
+        title={`Delete all ${members.length} members?`}
+        message="Everyone is removed from the committee list, their teams, and future messages. This can't be undone. Download a CSV first if you might need the list again."
+        confirmLabel="Delete everyone"
+        cancelLabel="Keep members"
         onConfirm={confirmDeleteAll}
         onCancel={() => setShowDeleteAllConfirm(false)}
         variant="danger"
+        requireText="DELETE ALL"
       />
     </div>
   );

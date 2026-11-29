@@ -6,6 +6,7 @@ import { useAuth } from "@/context/AuthContext";
 import { getAuthHeaders } from "@/lib/api";
 import { Card } from "@/components/Card";
 import { addDays, today } from "@/lib/dates";
+import { formatDay } from "@/lib/dates";
 import type { Team } from "@/types";
 
 export default function ReportsPage() {
@@ -280,7 +281,7 @@ export default function ReportsPage() {
                 <Card key={`${r.date}-${r.team}-${idx}`} className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
                   <div className="min-w-0 flex-1 space-y-1 text-sm">
                     <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                      <span className="font-medium text-stone-900 dark:text-white">{r.date}</span>
+                      <span className="font-medium text-stone-900 dark:text-white">{formatDay(r.date)}</span>
                       <span className="text-stone-600 dark:text-stone-300">{r.team}</span>
                     </div>
                     <div className="flex flex-wrap gap-x-4 gap-y-0 text-stone-500 dark:text-stone-400">
